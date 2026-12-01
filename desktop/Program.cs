@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -22,6 +23,18 @@ if (args.Length >= 2 && args[0] == "--capture-qr")
 
 const int HttpsPort = 5177;
 const int HttpPort = 5178;
+
+// Ensure only one BeamDeck Desktop instance owns ports 5177/5178
+var currentPid = Environment.ProcessId;
+foreach (var proc in Process.GetProcessesByName("BeamDeck.Desktop")
+             .Concat(Process.GetProcessesByName("PPTControl.Desktop")))
+{
+    if (proc.Id != currentPid)
+    {
+        try { proc.Kill(true); proc.WaitForExit(2000); } catch { }
+    }
+}
+
 var sessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
 static X509Certificate2 CreateSelfSignedCert()
@@ -104,8 +117,20 @@ _ = Task.Run(async () =>
     }
 }, cts.Token);
 
-// Start embedded Kestrel web/WebSocket server
-_ = app.RunAsync(cts.Token);
+// Start embedded Kestrel web/WebSocket server and surface any port binding error
+try
+{
+    app.StartAsync(cts.Token).GetAwaiter().GetResult();
+}
+catch (Exception ex)
+{
+    MessageBox.Show(
+        $"BeamDeck could not start its local server on port {HttpPort}.\n\n{ex.Message}",
+        "BeamDeck Desktop",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Error);
+    return;
+}
 
 // Run WinForms System Tray on the main STA thread
 ApplicationConfiguration.Initialize();
@@ -113,3 +138,4 @@ using var trayContext = new TrayApplicationContext(sessionToken, HttpPort, wsHub
 Application.Run(trayContext);
 
 cts.Cancel();
+try { app.StopAsync().GetAwaiter().GetResult(); } catch { }
