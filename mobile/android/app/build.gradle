@@ -13,8 +13,10 @@ android {
     defaultConfig {
         applicationId "com.beamdeck.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode (System.getenv("BEAMDECK_VERSION_CODE") ?: "2").toInteger()
-        versionName (System.getenv("BEAMDECK_VERSION_NAME") ?: "1.0.1")
+        def envCode = System.getenv("BEAMDECK_VERSION_CODE")
+        def envName = System.getenv("BEAMDECK_VERSION_NAME")
+        versionCode (envCode ? envCode.toInteger() : 2)
+        versionName (envName ? envName : "1.0.1")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
