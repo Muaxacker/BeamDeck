@@ -8,6 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>BeamDeck.Desktop</AssemblyName>
     <RootNamespace>BeamDeck.Desktop</RootNamespace>
+    <Version>1.0.1</Version>
     <ApplicationIcon>Assets\beamdeck.ico</ApplicationIcon>
   </PropertyGroup>
 

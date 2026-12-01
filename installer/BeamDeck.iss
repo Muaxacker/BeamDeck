@@ -1,12 +1,17 @@
+#ifndef AppVersion
+  #define AppVersion "1.0.1"
+#endif
+
 [Setup]
 AppId={{8D6B2A1E-7E4A-4C9C-9D31-5B9C0B6C1234}
 AppName=BeamDeck
-AppVersion=1.0.0
+AppVersion={#AppVersion}
 AppPublisher=BeamDeck Contributors
 AppPublisherURL=https://github.com/Muaxacker/BeamDeck
 DefaultDirName={autopf}\BeamDeck
 DefaultGroupName=BeamDeck
 AllowNoIcons=yes
+CloseApplications=yes
 LicenseFile=..\LICENSE
 OutputDir=..\release
 OutputBaseFilename=BeamDeck-Setup

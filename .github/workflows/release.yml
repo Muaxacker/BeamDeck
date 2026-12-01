@@ -23,13 +23,25 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
+      - name: Determine Version
+        id: ver
+        run: |
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            $v = "${{ github.ref_name }}".TrimStart('v', 'V')
+          } else {
+            $v = "1.0.1"
+          }
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+
       - name: Build Mobile PWA
+        env:
+          BEAMDECK_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           npm --prefix mobile ci
           npm run build:mobile
 
       - name: Publish Windows Executable
-        run: dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o release/publish
+        run: dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.ver.outputs.version }} -o release/publish
 
       - name: Copy Portable Executable
         run: Copy-Item release/publish/BeamDeck.Desktop.exe release/BeamDeck-win-x64.exe
@@ -37,7 +49,7 @@ jobs:
       - name: Build Windows Installer (Inno Setup)
         run: |
           choco install innosetup -y
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer/BeamDeck.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.version }} installer/BeamDeck.iss
 
       - name: Upload Windows Test Artifacts
         uses: actions/upload-artifact@v4
@@ -69,7 +81,19 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Determine Version
+        id: ver
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            V="1.0.1"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
       - name: Build Mobile & Sync Capacitor Android
+        env:
+          BEAMDECK_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           npm --prefix mobile ci
           npm run build:mobile
@@ -77,11 +101,25 @@ jobs:
           npx cap sync android
 
       - name: Build Android APK
+        env:
+          BEAMDECK_VERSION_NAME: ${{ steps.ver.outputs.version }}
+          BEAMDECK_VERSION_CODE: ${{ github.run_number }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          BEAMDECK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BEAMDECK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          BEAMDECK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd mobile/android
           chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../../BeamDeck.apk
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.jks
+            export BEAMDECK_KEYSTORE_PATH="$(pwd)/release.jks"
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk ../../BeamDeck.apk
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../../BeamDeck.apk
+          fi
 
       - name: Upload Android Test Artifact
         uses: actions/upload-artifact@v4

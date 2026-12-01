@@ -21,6 +21,8 @@ import type { CommandAction, LayoutMode, PresentationState } from './types';
 import { LaserPointerModal } from './LaserPointerModal';
 import { QrScannerModal } from './QrScannerModal';
 
+declare const __APP_VERSION__: string;
+
 const LAYOUT_OPTIONS: { id: LayoutMode; label: string }[] = [
   { id: 'remote', label: 'Remote' },
   { id: 'notes', label: 'Notes' },
@@ -93,6 +95,7 @@ export default function App() {
   const [laserPadOpen, setLaserPadOpen] = useState(() => demoView === 'laser');
   const [showQrScanner, setShowQrScanner] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [updateInfo, setUpdateInfo] = useState<{ version: string; apkUrl: string } | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -107,6 +110,24 @@ export default function App() {
       localStorage.setItem('ppt_token', initialToken);
     }
   }, [initialToken]);
+
+  // Check GitHub Releases for newer BeamDeck Android APK
+  useEffect(() => {
+    if (demoView) return;
+    fetch('https://api.github.com/repos/Muaxacker/BeamDeck/releases/latest')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.tag_name) return;
+        const latest = String(data.tag_name).replace(/^v/i, '');
+        if (latest !== __APP_VERSION__ && latest > __APP_VERSION__) {
+          const apk = data.assets?.find((a: { name?: string }) => a.name === 'BeamDeck.apk');
+          if (apk?.browser_download_url) {
+            setUpdateInfo({ version: latest, apkUrl: apk.browser_download_url });
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!token || demoView) return;
@@ -266,6 +287,17 @@ export default function App() {
               </div>
             )}
 
+            {updateInfo && (
+              <a
+                href={updateInfo.apkUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="block w-full rounded-2xl bg-[#2A1515] border border-[#FF5733]/40 px-4 py-3 text-xs text-center text-[#FFD6CE]"
+              >
+                Update available: <span className="font-semibold text-[#FF5733]">v{updateInfo.version}</span> — Tap to download APK
+              </a>
+            )}
+
             {/* Collapsible Advanced / Manual Connect */}
             <div className="rounded-2xl bg-[#1E1010] border border-white/10 overflow-hidden">
               <button
@@ -337,7 +369,7 @@ export default function App() {
                 />
               </label>
               <div className="flex items-center justify-between p-4 text-sm text-[#A89999]">
-                <span>BeamDeck</span>
+                <span>BeamDeck v{__APP_VERSION__}</span>
                 <span className="text-[#FF5733] font-medium">Open Source (MIT)</span>
               </div>
             </div>

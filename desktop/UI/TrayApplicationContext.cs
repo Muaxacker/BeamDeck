@@ -45,11 +45,13 @@ public sealed class TrayApplicationContext : ApplicationContext
         var devicesItem = new ToolStripMenuItem("Connected devices", null, (_, _) =>
         {
             MessageBox.Show(
-                $"Connected clients: {_hub.ConnectedCount}\nHTTP Port: {_port}",
+                $"Connected clients: {_hub.ConnectedCount}\nHTTP Port: {_port}\nVersion: v{UpdateChecker.CurrentVersion.ToString(3)}",
                 "BeamDeck Desktop",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         });
+        var updateItem = new ToolStripMenuItem("Check for updates", null, (_, _) =>
+            _ = UpdateChecker.CheckForUpdatesAsync(silentIfUpToDate: false));
         var exitItem = new ToolStripMenuItem("Exit", null, (_, _) => ExitApplication());
 
         menu.Items.Add(headerItem);
@@ -58,6 +60,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(firewallItem);
         menu.Items.Add(_startupItem);
         menu.Items.Add(devicesItem);
+        menu.Items.Add(updateItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
 
@@ -73,6 +76,13 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         // Auto-open QR pairing dialog on launch for zero-friction setup
         ShowQrDialog();
+
+        // Silently check GitHub Releases for newer versions in background
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(4000);
+            await UpdateChecker.CheckForUpdatesAsync(silentIfUpToDate: true);
+        });
     }
 
     private static Icon LoadAppIcon()
