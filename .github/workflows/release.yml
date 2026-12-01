@@ -1,4 +1,4 @@
-name: Release BeamDeck Windows
+name: Release BeamDeck
 
 on:
   push:
@@ -28,13 +28,53 @@ jobs:
           npm --prefix mobile ci
           npm run build:mobile
 
-      - name: Publish Single-File Windows Executable
-        run: dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o release
+      - name: Publish Windows Executable
+        run: dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o release/publish
 
-      - name: Rename Portable Executable
-        run: Move-Item release/BeamDeck.Desktop.exe release/BeamDeck-win-x64.exe
+      - name: Copy Portable Executable
+        run: Copy-Item release/publish/BeamDeck.Desktop.exe release/BeamDeck-win-x64.exe
 
-      - name: Upload GitHub Release
+      - name: Build Windows Installer (Inno Setup)
+        run: |
+          choco install innosetup -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer/BeamDeck.iss
+
+      - name: Upload Windows Assets
         uses: softprops/action-gh-release@v2
         with:
-          files: release/BeamDeck-win-x64.exe
+          files: |
+            release/BeamDeck-Setup.exe
+            release/BeamDeck-win-x64.exe
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Build Mobile & Sync Capacitor Android
+        run: |
+          npm --prefix mobile ci
+          npm run build:mobile
+          cd mobile
+          npx cap sync android
+
+      - name: Build Android APK
+        run: |
+          cd mobile/android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../../BeamDeck.apk
+
+      - name: Upload Android APK
+        uses: softprops/action-gh-release@v2
+        with:
+          files: BeamDeck.apk

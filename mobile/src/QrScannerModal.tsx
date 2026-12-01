@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
-import { ArrowLeft, Monitor } from 'lucide-react';
+import { ArrowLeft, Camera, Monitor } from 'lucide-react';
 
 interface QrScannerModalProps {
   onDecoded: (host: string, token: string) => void;
@@ -10,6 +10,7 @@ interface QrScannerModalProps {
 export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [liveSupported, setLiveSupported] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const handlePayload = (raw: string): boolean => {
@@ -21,7 +22,7 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
         return true;
       }
     } catch {
-      // Not a valid PPTControl URL
+      // Not a valid BeamDeck URL
     }
     setStatusMsg('Invalid QR Code — scan the pairing QR code shown in BeamDeck Desktop.');
     return false;
@@ -34,7 +35,7 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
 
     const startLive = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setStatusMsg('Camera requires HTTPS. Open the https:// QR URL from BeamDeck Desktop.');
+        setLiveSupported(false);
         return;
       }
 
@@ -72,7 +73,7 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
         };
         rafId = requestAnimationFrame(scanFrame);
       } catch {
-        setStatusMsg('Camera permission denied or HTTPS required.');
+        setLiveSupported(false);
       }
     };
 
@@ -85,6 +86,32 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
     };
   }, []);
 
+  const handleFileCapture = (file?: File) => {
+    if (!file) return;
+    setStatusMsg(null);
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height);
+        if (code && handlePayload(code.data)) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+      }
+      URL.revokeObjectURL(url);
+      setStatusMsg('Could not detect QR code. Move closer and try again.');
+    };
+    img.src = url;
+  };
+
   return (
     <div className="fixed inset-0 bg-black z-50 flex flex-col">
       {/* Top Bar */}
@@ -95,29 +122,52 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
         <h2 className="text-lg font-semibold text-white">Scan QR Code</h2>
       </div>
 
-      {/* Full-Screen Camera Viewfinder */}
-      <div className="flex-1 relative overflow-hidden bg-black flex items-center justify-center">
-        <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
-        <canvas ref={canvasRef} className="hidden" />
+      {/* Live Viewfinder (Capacitor / HTTPS) OR Instant Camera Capture (HTTP Browser) */}
+      {liveSupported ? (
+        <div className="flex-1 relative overflow-hidden bg-black flex items-center justify-center">
+          <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+          <canvas ref={canvasRef} className="hidden" />
+          <div className="relative w-64 h-64 rounded-3xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] pointer-events-none" />
 
-        {/* Centered Rounded Square Scan Box */}
-        <div className="relative w-64 h-64 rounded-3xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] pointer-events-none" />
-
-        {/* Bottom Prompt / Error Pill */}
-        <div className="absolute inset-x-4 bottom-6 flex flex-col items-center gap-2 pointer-events-none">
-          {statusMsg && (
-            <div className="w-full max-w-sm rounded-2xl bg-[#1E1010]/95 border border-[#FF5733]/40 px-4 py-2.5 text-xs text-white text-center">
-              {statusMsg}
+          <div className="absolute inset-x-4 bottom-6 flex flex-col items-center gap-2 pointer-events-none">
+            {statusMsg && (
+              <div className="w-full max-w-sm rounded-2xl bg-[#1E1010]/95 border border-[#FF5733]/40 px-4 py-2.5 text-xs text-white text-center">
+                {statusMsg}
+              </div>
+            )}
+            <div className="w-full max-w-sm rounded-2xl bg-white/95 text-[#120707] px-4 py-3 flex items-center gap-3 shadow-xl">
+              <Monitor className="w-5 h-5 text-[#FF5733] shrink-0" />
+              <span className="text-xs font-medium">
+                Scan the pairing QR code shown in BeamDeck Desktop on your computer.
+              </span>
             </div>
-          )}
-          <div className="w-full max-w-sm rounded-2xl bg-white/95 text-[#120707] px-4 py-3 flex items-center gap-3 shadow-xl">
-            <Monitor className="w-5 h-5 text-[#FF5733] shrink-0" />
-            <span className="text-xs font-medium">
-              Scan the pairing QR code shown in BeamDeck Desktop on your computer.
-            </span>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex-1 bg-[#120707] flex flex-col items-center justify-center p-6 text-center gap-5">
+          <div className="w-20 h-20 rounded-3xl bg-[#2A1515] border border-[#FF5733]/40 flex items-center justify-center">
+            <Camera className="w-10 h-10 text-[#FF5733]" />
+          </div>
+          <div className="space-y-1.5 max-w-xs">
+            <p className="font-semibold text-base">Tap to Scan Pairing QR</p>
+            <p className="text-xs text-[#A89999]">
+              Browser live camera is disabled over local HTTP. Take a quick photo of the QR code or use the BeamDeck Android app.
+            </p>
+          </div>
+          <label className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#FF5733] text-[#120707] font-semibold text-sm cursor-pointer active:scale-95 transition">
+            <Camera className="w-4 h-4" />
+            Open Camera
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => handleFileCapture(e.target.files?.[0])}
+            />
+          </label>
+          {statusMsg && <p className="text-xs text-[#FF5733]">{statusMsg}</p>}
+        </div>
+      )}
     </div>
   );
 }

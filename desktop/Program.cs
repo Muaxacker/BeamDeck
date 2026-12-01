@@ -20,7 +20,8 @@ if (args.Length >= 2 && args[0] == "--capture-qr")
     return;
 }
 
-const int Port = 5177;
+const int HttpsPort = 5177;
+const int HttpPort = 5178;
 var sessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
 static X509Certificate2 CreateSelfSignedCert()
@@ -38,11 +39,11 @@ var builder = WebApplication.CreateBuilder(args);
 var serverCert = CreateSelfSignedCert();
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.Listen(IPAddress.Any, Port, listenOptions =>
+    options.Listen(IPAddress.Any, HttpsPort, listenOptions =>
     {
         listenOptions.UseHttps(serverCert);
     });
-    options.Listen(IPAddress.Any, Port + 1);
+    options.Listen(IPAddress.Any, HttpPort);
 });
 
 var app = builder.Build();
@@ -108,7 +109,7 @@ _ = app.RunAsync(cts.Token);
 
 // Run WinForms System Tray on the main STA thread
 ApplicationConfiguration.Initialize();
-using var trayContext = new TrayApplicationContext(sessionToken, Port, wsHub, pptBridge);
+using var trayContext = new TrayApplicationContext(sessionToken, HttpPort, wsHub, pptBridge);
 Application.Run(trayContext);
 
 cts.Cancel();

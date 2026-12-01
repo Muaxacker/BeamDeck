@@ -37,7 +37,7 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         var headerItem = new ToolStripMenuItem("BeamDeck Desktop") { Enabled = false };
         var qrItem = new ToolStripMenuItem("Show pairing QR code", null, (_, _) => ShowQrDialog());
-        var firewallItem = new ToolStripMenuItem("Allow Windows Firewall (Port 5177)", null, (_, _) => QrPairingForm.AllowFirewallRule(_port));
+        var firewallItem = new ToolStripMenuItem($"Allow Windows Firewall (Port {_port})", null, (_, _) => QrPairingForm.AllowFirewallRule(_port));
         _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup())
         {
             Checked = IsStartupEnabled()
@@ -45,7 +45,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         var devicesItem = new ToolStripMenuItem("Connected devices", null, (_, _) =>
         {
             MessageBox.Show(
-                $"Connected clients: {_hub.ConnectedCount}\nHTTPS Port: {_port}",
+                $"Connected clients: {_hub.ConnectedCount}\nHTTP Port: {_port}",
                 "BeamDeck Desktop",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);

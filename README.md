@@ -41,8 +41,10 @@
   - **Screen Wake Lock**, **Haptic Feedback**, and **Start with Windows** tray option
 
 ## 2-Step Quick Start (End Users)
-1. Download `BeamDeck-win-x64.exe` from **Releases** and run it (click **Allow Firewall** in the pairing window if your phone can't reach port `5177`).
-2. Scan the QR code with your phone on the same Wi-Fi or mobile hotspot (tap **Advanced → Proceed** once for the local self-signed HTTPS certificate), then tap **Add to Home Screen** in Chrome for a full-screen app experience.
+1. **PC:** Download and run **`BeamDeck-Setup.exe`** from **Releases** (automatically configures Windows Firewall so there are no security popups).
+2. **Phone (Choose Either Option):**
+   - **Zero-Install Browser:** Scan the QR code with your phone camera — opens immediately over `http://` with **zero browser warnings**.
+   - **Android App (Recommended):** Install **`BeamDeck.apk`** from **Releases** for an instant live in-app QR scanner and **hardware volume-button slide control**.
 
 ## Build from Source
 Requirements: **Node.js 20+** and **.NET 11 SDK** on Windows.

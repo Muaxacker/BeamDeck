@@ -43,7 +43,12 @@ export default function App() {
   const initialToken = params.get('token') ?? localStorage.getItem('ppt_token') ?? '';
 
   const [token, setToken] = useState(initialToken);
-  const [host, setHost] = useState(window.location.host || 'localhost:5177');
+  const [host, setHost] = useState(
+    () =>
+      (window.location.host && !window.location.host.startsWith('localhost')
+        ? window.location.host
+        : localStorage.getItem('beamdeck_host')) || '192.168.1.10:5178'
+  );
   const [connectAttempt, setConnectAttempt] = useState(0);
   const [connected, setConnected] = useState(() => Boolean(demoView && demoView !== 'connect'));
   const [tab, setTab] = useState<'connect' | 'settings'>('connect');
@@ -78,6 +83,9 @@ export default function App() {
   );
   const [wakeLockEnabled, setWakeLockEnabled] = useState(
     () => localStorage.getItem('beamdeck_wakelock') !== 'false'
+  );
+  const [volumeNavEnabled, setVolumeNavEnabled] = useState(
+    () => localStorage.getItem('beamdeck_volume_nav') !== 'false'
   );
   const [showManual, setShowManual] = useState(false);
   const [laserPadOpen, setLaserPadOpen] = useState(() => demoView === 'laser');
@@ -150,12 +158,30 @@ export default function App() {
     wsRef.current.send(JSON.stringify({ type: 'command', action, ...extra }));
   };
 
+  // Hardware volume button slide navigation (Capacitor Android APK)
+  useEffect(() => {
+    const onVolume = (e: Event) => {
+      if (!volumeNavEnabled || !state?.inSlideshow) return;
+      const dir = (e as CustomEvent<'next' | 'prev'>).detail;
+      if (dir === 'next' || dir === 'prev') {
+        buzz();
+        sendCommand(dir);
+      }
+    };
+    window.addEventListener('beamdeck-volume', onVolume);
+    return () => window.removeEventListener('beamdeck-volume', onVolume);
+  }, [volumeNavEnabled, state?.inSlideshow, hapticsEnabled]);
+
   const slideImgUrl = (index: number) => {
     if (demoView) {
       const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='640' height='360' viewBox='0 0 640 360'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%232B0B0B'/><stop offset='100%' stop-color='%23160909'/></linearGradient></defs><rect width='640' height='360' fill='url(%23g)'/><rect x='36' y='32' width='120' height='10' rx='5' fill='%23FF5733'/><text x='36' y='96' fill='%23F5F5F5' font-family='Segoe UI, sans-serif' font-size='30' font-weight='700'>Slide ${index}: BeamDeck Demo</text><rect x='36' y='132' width='260' height='150' rx='16' fill='%232A1515' stroke='%23FF5733' stroke-opacity='0.35'/><rect x='324' y='132' width='280' height='150' rx='16' fill='%232A1515' stroke='%23FFFFFF' stroke-opacity='0.12'/><text x='56' y='215' fill='%23E8D8D8' font-family='Segoe UI, sans-serif' font-size='18'>Wireless Presenter</text><text x='346' y='215' fill='%23A89999' font-family='Segoe UI, sans-serif' font-size='18'>Zero Paywalls • MIT</text></svg>`;
       return `data:image/svg+xml;utf8,${svg}`;
     }
-    return `/api/slides/${index}.png?token=${encodeURIComponent(token)}`;
+    const base =
+      window.location.protocol === 'https:'
+        ? `https://${host}`
+        : `http://${host}`;
+    return `${base}/api/slides/${index}.png?token=${encodeURIComponent(token)}`;
   };
 
   // 1. Disconnected / Pairing Screen
@@ -258,6 +284,18 @@ export default function App() {
                   className="accent-[#FF5733] w-5 h-5"
                 />
               </label>
+              <label className="flex items-center justify-between p-4">
+                <span>Volume buttons change slides (APK)</span>
+                <input
+                  type="checkbox"
+                  checked={volumeNavEnabled}
+                  onChange={(e) => {
+                    setVolumeNavEnabled(e.target.checked);
+                    localStorage.setItem('beamdeck_volume_nav', String(e.target.checked));
+                  }}
+                  className="accent-[#FF5733] w-5 h-5"
+                />
+              </label>
               <div className="flex items-center justify-between p-4 text-sm text-[#A89999]">
                 <span>BeamDeck</span>
                 <span className="text-[#FF5733] font-medium">Open Source (MIT)</span>
@@ -292,6 +330,7 @@ export default function App() {
             onDecoded={(newHost, newToken) => {
               setHost(newHost);
               setToken(newToken);
+              localStorage.setItem('beamdeck_host', newHost);
               localStorage.setItem('ppt_token', newToken);
               setConnectAttempt((n) => n + 1);
               setShowQrScanner(false);

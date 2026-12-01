@@ -26,7 +26,7 @@ public sealed class QrPairingForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(24, 12, 12);
         ForeColor = Color.WhiteSmoke;
-        ClientSize = new Size(380, 585);
+        ClientSize = new Size(380, 600);
 
         var qrContainer = new Panel
         {
@@ -57,7 +57,7 @@ public sealed class QrPairingForm : Form
         {
             BackColor = Color.FromArgb(42, 42, 42),
             Location = new Point(24, 388),
-            Size = new Size(332, 108)
+            Size = new Size(332, 122)
         };
 
         var netTitle = new Label
@@ -84,8 +84,8 @@ public sealed class QrPairingForm : Form
         {
             ForeColor = Color.FromArgb(165, 165, 165),
             Font = new Font("Segoe UI", 8f),
-            Location = new Point(12, 66),
-            Size = new Size(308, 34),
+            Location = new Point(12, 68),
+            Size = new Size(308, 46),
             Text = "Both devices must be on the same network: Wi-Fi,\nEthernet, or connect this PC to your phone's hotspot."
         };
 
@@ -100,7 +100,7 @@ public sealed class QrPairingForm : Form
             ForeColor = Color.WhiteSmoke,
             FlatStyle = FlatStyle.Flat,
             Font = new Font("Segoe UI", 8.5f),
-            Location = new Point(24, 518),
+            Location = new Point(24, 532),
             Size = new Size(136, 36),
             Cursor = Cursors.Hand
         };
@@ -114,7 +114,7 @@ public sealed class QrPairingForm : Form
             ForeColor = Color.FromArgb(18, 7, 7),
             FlatStyle = FlatStyle.Flat,
             Font = new Font("Segoe UI Semibold", 9.5f),
-            Location = new Point(220, 518),
+            Location = new Point(220, 532),
             Size = new Size(136, 36),
             Cursor = Cursors.Hand
         };
@@ -141,7 +141,7 @@ public sealed class QrPairingForm : Form
         if (_ipCombo.SelectedItem is not string ip)
             return;
 
-        var url = $"https://{ip}:{_port}/?token={_token}";
+        var url = $"http://{ip}:{_port}/?token={_token}";
         using var generator = new QRCodeGenerator();
         using var data = generator.CreateQrCode(url, QRCodeGenerator.ECCLevel.M);
         using var qrCode = new QRCode(data);
