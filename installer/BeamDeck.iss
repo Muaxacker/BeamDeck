@@ -32,7 +32,8 @@ Name: "{autodesktop}\BeamDeck"; Filename: "{app}\BeamDeck.Desktop.exe"; IconFile
 
 [Run]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""BeamDeck Desktop"""; Flags: runhidden waituntilterminated
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""BeamDeck Desktop"" dir=in action=allow protocol=TCP localport=5177-5178"; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""BeamDeck Desktop"" dir=in action=allow protocol=TCP localport=5177-5178 profile=any"; Flags: runhidden waituntilterminated
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""BeamDeck Desktop"" dir=in action=allow program=""{app}\BeamDeck.Desktop.exe"" profile=any"; Flags: runhidden waituntilterminated
 Filename: "{app}\BeamDeck.Desktop.exe"; Description: "{cm:LaunchProgram,BeamDeck}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

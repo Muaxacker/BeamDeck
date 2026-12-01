@@ -51,6 +51,8 @@ export default function App() {
   );
   const [connectAttempt, setConnectAttempt] = useState(0);
   const [connected, setConnected] = useState(() => Boolean(demoView && demoView !== 'connect'));
+  const [connStatus, setConnStatus] = useState<'idle' | 'connecting' | 'error'>('idle');
+  const [connError, setConnError] = useState<string | null>(null);
   const [tab, setTab] = useState<'connect' | 'settings'>('connect');
   const [state, setState] = useState<PresentationState | null>(() => {
     if (!demoView || demoView === 'connect') return null;
@@ -107,15 +109,45 @@ export default function App() {
   }, [initialToken]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || demoView) return;
+    setConnStatus('connecting');
+    setConnError(null);
+
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${host}/ws?token=${encodeURIComponent(token)}`;
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
-    ws.onopen = () => setConnected(true);
-    ws.onclose = () => setConnected(false);
-    ws.onerror = () => setConnected(false);
+    const timeout = window.setTimeout(() => {
+      if (ws.readyState !== WebSocket.OPEN) {
+        ws.close();
+        setConnStatus('error');
+        setConnError(`Timed out reaching ${host}. Check Wi-Fi/hotspot and Allow Firewall on your PC.`);
+      }
+    }, 5000);
+
+    ws.onopen = () => {
+      window.clearTimeout(timeout);
+      setConnected(true);
+      setConnStatus('idle');
+      setConnError(null);
+    };
+    ws.onclose = (ev) => {
+      window.clearTimeout(timeout);
+      setConnected(false);
+      if (ev.code !== 1000) {
+        setConnStatus('error');
+        setConnError((prev) => prev ?? `Disconnected from ${host} (code ${ev.code}).`);
+      } else {
+        setConnStatus('idle');
+      }
+    };
+    ws.onerror = () => {
+      window.clearTimeout(timeout);
+      setConnected(false);
+      setConnStatus('error');
+      setConnError(`Could not reach ${host}. Check Wi-Fi/hotspot and click Allow Firewall on your PC.`);
+    };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data) as PresentationState;
@@ -128,7 +160,8 @@ export default function App() {
     };
 
     return () => {
-      ws.close();
+      window.clearTimeout(timeout);
+      ws.close(1000);
     };
   }, [host, token, connectAttempt]);
 
@@ -187,7 +220,7 @@ export default function App() {
   // 1. Disconnected / Pairing Screen
   if (!connected || !state) {
     return (
-      <div className="flex flex-col h-dvh justify-between p-5 max-w-md mx-auto">
+      <div className="flex flex-col h-dvh justify-between p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] max-w-md mx-auto">
         {tab === 'connect' ? (
           <div className="space-y-5">
             <div className="flex items-center justify-between">
@@ -219,11 +252,18 @@ export default function App() {
             {host && token && (
               <button
                 onClick={() => setConnectAttempt((n) => n + 1)}
-                className="w-full py-3 rounded-2xl bg-[#2A1515] border border-white/10 text-sm font-semibold active:scale-95 transition flex items-center justify-center gap-2"
+                disabled={connStatus === 'connecting'}
+                className="w-full py-3 rounded-2xl bg-[#2A1515] border border-white/10 text-sm font-semibold active:scale-95 transition flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 <Monitor className="w-4 h-4 text-[#FF5733]" />
-                Reconnect to {host}
+                {connStatus === 'connecting' ? `Connecting to ${host}...` : `Reconnect to ${host}`}
               </button>
+            )}
+
+            {connError && (
+              <div className="rounded-2xl bg-[#3A1412] border border-[#FF5733]/40 px-4 py-3 text-xs text-[#FFD6CE]">
+                {connError}
+              </div>
             )}
 
             {/* Collapsible Advanced / Manual Connect */}
@@ -345,7 +385,7 @@ export default function App() {
   // 2. Connected, Ready to Start Slideshow
   if (!state.inSlideshow) {
     return (
-      <div className="flex flex-col h-dvh justify-between p-5 max-w-md mx-auto">
+      <div className="flex flex-col h-dvh justify-between p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] max-w-md mx-auto">
         <div className="flex items-center justify-between">
           <button
             onClick={() => wsRef.current?.close()}
@@ -409,7 +449,7 @@ export default function App() {
     layout === 'current_next_notes';
 
   return (
-    <div className="flex flex-col h-dvh p-4 gap-3 max-w-md mx-auto relative">
+    <div className="flex flex-col h-dvh p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] gap-3 max-w-md mx-auto relative">
       {/* Top Status & Action Bar */}
       <div className="flex items-center justify-between text-xs text-[#A89999]">
         <span className="truncate max-w-[72%]">{state.fileName}</span>
