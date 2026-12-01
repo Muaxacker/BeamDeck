@@ -5,6 +5,21 @@ using System.Windows.Forms;
 using BeamDeck.Desktop.Services;
 using BeamDeck.Desktop.UI;
 
+if (args.Length >= 2 && args[0] == "--capture-qr")
+{
+    ApplicationConfiguration.Initialize();
+    using var form = new QrPairingForm("beamdeck-demo-token", 5177);
+    form.StartPosition = FormStartPosition.Manual;
+    form.Location = new System.Drawing.Point(-2000, -2000);
+    form.Show();
+    Application.DoEvents();
+    using var bmp = new System.Drawing.Bitmap(form.Width, form.Height);
+    form.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, form.Width, form.Height));
+    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[1]))!);
+    bmp.Save(args[1], System.Drawing.Imaging.ImageFormat.Png);
+    return;
+}
+
 const int Port = 5177;
 var sessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 

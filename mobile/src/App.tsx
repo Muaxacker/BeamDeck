@@ -39,22 +39,37 @@ function formatElapsed(seconds: number): string {
 
 export default function App() {
   const params = new URLSearchParams(window.location.search);
+  const demoView = params.get('demo');
   const initialToken = params.get('token') ?? localStorage.getItem('ppt_token') ?? '';
 
   const [token, setToken] = useState(initialToken);
   const [host, setHost] = useState(window.location.host || 'localhost:5177');
   const [connectAttempt, setConnectAttempt] = useState(0);
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState(() => Boolean(demoView && demoView !== 'connect'));
   const [tab, setTab] = useState<'connect' | 'settings'>('connect');
-  const [state, setState] = useState<PresentationState | null>(null);
+  const [state, setState] = useState<PresentationState | null>(() => {
+    if (!demoView || demoView === 'connect') return null;
+    return {
+      type: 'state',
+      machineName: 'DESKTOP-STAGE01',
+      app: 'powerpoint',
+      fileName: 'Product_Launch_2026.pptx',
+      inSlideshow: demoView !== 'ready',
+      currentSlide: 3,
+      totalSlides: 12,
+      notes:
+        'Welcome everyone! Today we are unveiling BeamDeck — an open-source wireless presenter built for speed, clarity, and zero paywalls.\n\n• Emphasize instant QR pairing\n• Highlight live speaker notes & laser pointer',
+      laserActive: demoView === 'laser'
+    };
+  });
 
   // Remote UI state (persisted)
   const [layout, setLayout] = useState<LayoutMode>(
     () => (localStorage.getItem('beamdeck_layout') as LayoutMode) || 'notes'
   );
   const [showSlideButtons, setShowSlideButtons] = useState(true);
-  const [showLayoutMenu, setShowLayoutMenu] = useState(false);
-  const [showPreviews, setShowPreviews] = useState(false);
+  const [showLayoutMenu, setShowLayoutMenu] = useState(() => demoView === 'layouts');
+  const [showPreviews, setShowPreviews] = useState(() => demoView === 'previews');
   const [notesFontSize, setNotesFontSize] = useState(
     () => Number(localStorage.getItem('beamdeck_notes_size')) || 18
   );
@@ -65,7 +80,7 @@ export default function App() {
     () => localStorage.getItem('beamdeck_wakelock') !== 'false'
   );
   const [showManual, setShowManual] = useState(false);
-  const [laserPadOpen, setLaserPadOpen] = useState(false);
+  const [laserPadOpen, setLaserPadOpen] = useState(() => demoView === 'laser');
   const [showQrScanner, setShowQrScanner] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
@@ -135,8 +150,13 @@ export default function App() {
     wsRef.current.send(JSON.stringify({ type: 'command', action, ...extra }));
   };
 
-  const slideImgUrl = (index: number) =>
-    `/api/slides/${index}.png?token=${encodeURIComponent(token)}`;
+  const slideImgUrl = (index: number) => {
+    if (demoView) {
+      const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='640' height='360' viewBox='0 0 640 360'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%232B0B0B'/><stop offset='100%' stop-color='%23160909'/></linearGradient></defs><rect width='640' height='360' fill='url(%23g)'/><rect x='36' y='32' width='120' height='10' rx='5' fill='%23FF5733'/><text x='36' y='96' fill='%23F5F5F5' font-family='Segoe UI, sans-serif' font-size='30' font-weight='700'>Slide ${index}: BeamDeck Demo</text><rect x='36' y='132' width='260' height='150' rx='16' fill='%232A1515' stroke='%23FF5733' stroke-opacity='0.35'/><rect x='324' y='132' width='280' height='150' rx='16' fill='%232A1515' stroke='%23FFFFFF' stroke-opacity='0.12'/><text x='56' y='215' fill='%23E8D8D8' font-family='Segoe UI, sans-serif' font-size='18'>Wireless Presenter</text><text x='346' y='215' fill='%23A89999' font-family='Segoe UI, sans-serif' font-size='18'>Zero Paywalls • MIT</text></svg>`;
+      return `data:image/svg+xml;utf8,${svg}`;
+    }
+    return `/api/slides/${index}.png?token=${encodeURIComponent(token)}`;
+  };
 
   // 1. Disconnected / Pairing Screen
   if (!connected || !state) {

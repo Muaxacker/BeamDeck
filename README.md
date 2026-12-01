@@ -1,7 +1,34 @@
-# BeamDeck
+<p align="center">
+  <img src="mobile/public/icon.svg" alt="BeamDeck Logo" width="84" />
+</p>
 
-**Open-source, zero-paywall wireless presentation remote for Windows + Mobile.**  
-Scan a QR code from your PC and control PowerPoint, PDFs, Google Slides, or Canva straight from your phone's browser—no App Store download or subscription required.
+<h1 align="center">BeamDeck</h1>
+
+<p align="center">
+  <strong>Open-source, zero-paywall wireless presentation remote for Windows + Mobile.</strong><br/>
+  Scan a QR code from your PC and control PowerPoint, PDFs, Google Slides, or Canva straight from your phone's browser—no App Store download or subscription required.
+</p>
+
+---
+
+## Screenshots
+
+### Desktop Companion & Instant QR Pairing
+<p align="center">
+  <img src="docs/screenshots/01-desktop-qr.png" alt="BeamDeck Desktop QR Pairing" width="300" />
+</p>
+
+### Mobile Remote Experience (All Features Unlocked)
+
+| Connect & Scan QR | Ready to Present | Speaker Notes + Remote |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/02-mobile-connect.png" alt="Connect Screen" width="220" /> | <img src="docs/screenshots/03-mobile-ready.png" alt="Ready to Present" width="220" /> | <img src="docs/screenshots/04-mobile-notes.png" alt="Speaker Notes and Remote" width="220" /> |
+
+| 7 Flexible Layouts | Slide Previews Drawer | Glowing Laser Pointer |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/05-mobile-layouts.png" alt="Layout Picker" width="220" /> | <img src="docs/screenshots/06-mobile-previews.png" alt="Slide Previews Drawer" width="220" /> | <img src="docs/screenshots/07-mobile-laser.png" alt="Laser Pointer Touchpad" width="220" /> |
+
+---
 
 ## Features
 - **Instant QR Pairing:** Auto-opens a local QR code on launch with an in-app full-screen live QR scanner.
