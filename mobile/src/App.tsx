@@ -1,0 +1,628 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Monitor,
+  MousePointer2,
+  Play,
+  QrCode,
+  Search,
+  Settings,
+  SkipBack,
+  Square,
+  X,
+  Check,
+  LayoutGrid,
+  GalleryVerticalEnd,
+  Layers
+} from 'lucide-react';
+import type { CommandAction, LayoutMode, PresentationState } from './types';
+import { LaserPointerModal } from './LaserPointerModal';
+import { QrScannerModal } from './QrScannerModal';
+
+const LAYOUT_OPTIONS: { id: LayoutMode; label: string }[] = [
+  { id: 'remote', label: 'Remote' },
+  { id: 'notes', label: 'Notes' },
+  { id: 'current', label: 'Current Slide' },
+  { id: 'current_notes', label: 'Current + Notes' },
+  { id: 'next_notes', label: 'Next + Notes' },
+  { id: 'current_next', label: 'Current + Next' },
+  { id: 'current_next_notes', label: 'Current + Next + Notes' }
+];
+
+function formatElapsed(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+export default function App() {
+  const params = new URLSearchParams(window.location.search);
+  const initialToken = params.get('token') ?? localStorage.getItem('ppt_token') ?? '';
+
+  const [token, setToken] = useState(initialToken);
+  const [host, setHost] = useState(window.location.host || 'localhost:5177');
+  const [connectAttempt, setConnectAttempt] = useState(0);
+  const [connected, setConnected] = useState(false);
+  const [tab, setTab] = useState<'connect' | 'settings'>('connect');
+  const [state, setState] = useState<PresentationState | null>(null);
+
+  // Remote UI state (persisted)
+  const [layout, setLayout] = useState<LayoutMode>(
+    () => (localStorage.getItem('beamdeck_layout') as LayoutMode) || 'notes'
+  );
+  const [showSlideButtons, setShowSlideButtons] = useState(true);
+  const [showLayoutMenu, setShowLayoutMenu] = useState(false);
+  const [showPreviews, setShowPreviews] = useState(false);
+  const [notesFontSize, setNotesFontSize] = useState(
+    () => Number(localStorage.getItem('beamdeck_notes_size')) || 18
+  );
+  const [hapticsEnabled, setHapticsEnabled] = useState(
+    () => localStorage.getItem('beamdeck_haptics') !== 'false'
+  );
+  const [wakeLockEnabled, setWakeLockEnabled] = useState(
+    () => localStorage.getItem('beamdeck_wakelock') !== 'false'
+  );
+  const [showManual, setShowManual] = useState(false);
+  const [laserPadOpen, setLaserPadOpen] = useState(false);
+  const [showQrScanner, setShowQrScanner] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  const wsRef = useRef<WebSocket | null>(null);
+
+  const buzz = (ms = 15) => {
+    if (hapticsEnabled && 'vibrate' in navigator) {
+      navigator.vibrate(ms);
+    }
+  };
+
+  useEffect(() => {
+    if (initialToken) {
+      localStorage.setItem('ppt_token', initialToken);
+    }
+  }, [initialToken]);
+
+  useEffect(() => {
+    if (!token) return;
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${host}/ws?token=${encodeURIComponent(token)}`;
+    const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
+
+    ws.onopen = () => setConnected(true);
+    ws.onclose = () => setConnected(false);
+    ws.onerror = () => setConnected(false);
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as PresentationState;
+        if (msg.type === 'state') {
+          setState(msg);
+        }
+      } catch {
+        // Ignore malformed packets
+      }
+    };
+
+    return () => {
+      ws.close();
+    };
+  }, [host, token, connectAttempt]);
+
+  // Presentation timer & Screen Wake Lock while slideshow is active
+  useEffect(() => {
+    if (!state?.inSlideshow) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const id = window.setInterval(() => setElapsedSeconds((t) => t + 1), 1000);
+
+    let sentinel: WakeLockSentinel | null = null;
+    if (wakeLockEnabled && 'wakeLock' in navigator) {
+      navigator.wakeLock.request('screen').then((s) => {
+        sentinel = s;
+      }).catch(() => {});
+    }
+
+    return () => {
+      window.clearInterval(id);
+      sentinel?.release().catch(() => {});
+    };
+  }, [state?.inSlideshow, wakeLockEnabled]);
+
+  const sendCommand = (action: CommandAction, extra?: Record<string, unknown>) => {
+    if (wsRef.current?.readyState !== WebSocket.OPEN) return;
+    wsRef.current.send(JSON.stringify({ type: 'command', action, ...extra }));
+  };
+
+  const slideImgUrl = (index: number) =>
+    `/api/slides/${index}.png?token=${encodeURIComponent(token)}`;
+
+  // 1. Disconnected / Pairing Screen
+  if (!connected || !state) {
+    return (
+      <div className="flex flex-col h-dvh justify-between p-5 max-w-md mx-auto">
+        {tab === 'connect' ? (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <img src="/icon.svg" alt="BeamDeck" className="w-8 h-8 rounded-lg" />
+                <h1 className="text-2xl font-bold tracking-tight">BeamDeck</h1>
+              </div>
+              <span className="text-xs px-2.5 py-1 rounded-full bg-[#2A1515] text-[#FF5733] font-medium">
+                Ready
+              </span>
+            </div>
+
+            {/* Hero Scan QR Action */}
+            <button
+              onClick={() => setShowQrScanner(true)}
+              className="w-full rounded-3xl bg-[#1E1010] border border-[#FF5733]/35 p-6 flex flex-col items-center text-center gap-3 active:scale-[0.98] transition shadow-[0_0_40px_rgba(255,87,51,0.12)]"
+            >
+              <div className="w-16 h-16 rounded-2xl bg-[#FF5733] text-[#120707] flex items-center justify-center">
+                <QrCode className="w-9 h-9" />
+              </div>
+              <div>
+                <p className="font-semibold text-lg">Scan QR Code</p>
+                <p className="text-xs text-[#A89999] mt-1">
+                  Point your camera at the QR code in BeamDeck Desktop on your PC
+                </p>
+              </div>
+            </button>
+
+            {host && token && (
+              <button
+                onClick={() => setConnectAttempt((n) => n + 1)}
+                className="w-full py-3 rounded-2xl bg-[#2A1515] border border-white/10 text-sm font-semibold active:scale-95 transition flex items-center justify-center gap-2"
+              >
+                <Monitor className="w-4 h-4 text-[#FF5733]" />
+                Reconnect to {host}
+              </button>
+            )}
+
+            {/* Collapsible Advanced / Manual Connect */}
+            <div className="rounded-2xl bg-[#1E1010] border border-white/10 overflow-hidden">
+              <button
+                onClick={() => setShowManual((m) => !m)}
+                className="w-full flex items-center justify-between px-4 py-3 text-xs text-[#A89999]"
+              >
+                <span>Advanced / Manual Connect</span>
+                <ChevronDown className={`w-4 h-4 transition-transform ${showManual ? 'rotate-180' : ''}`} />
+              </button>
+              {showManual && (
+                <div className="px-4 pb-4 space-y-2.5 border-t border-white/10 pt-3">
+                  <input
+                    value={host}
+                    onChange={(e) => setHost(e.target.value)}
+                    placeholder="192.168.1.10:5177"
+                    className="w-full rounded-xl bg-[#2A1515] px-3 py-2.5 text-sm outline-none border border-white/10 focus:border-[#FF5733]"
+                  />
+                  <input
+                    value={token}
+                    onChange={(e) => {
+                      setToken(e.target.value);
+                      localStorage.setItem('ppt_token', e.target.value);
+                    }}
+                    placeholder="Paste pairing token"
+                    className="w-full rounded-xl bg-[#2A1515] px-3 py-2.5 text-sm outline-none border border-white/10 focus:border-[#FF5733]"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <h1 className="text-2xl font-bold">Settings</h1>
+            <div className="rounded-2xl bg-[#1E1010] border border-white/10 divide-y divide-white/10">
+              <label className="flex items-center justify-between p-4">
+                <span>Keep screen awake</span>
+                <input
+                  type="checkbox"
+                  checked={wakeLockEnabled}
+                  onChange={(e) => {
+                    setWakeLockEnabled(e.target.checked);
+                    localStorage.setItem('beamdeck_wakelock', String(e.target.checked));
+                  }}
+                  className="accent-[#FF5733] w-5 h-5"
+                />
+              </label>
+              <label className="flex items-center justify-between p-4">
+                <span>Haptic feedback</span>
+                <input
+                  type="checkbox"
+                  checked={hapticsEnabled}
+                  onChange={(e) => {
+                    setHapticsEnabled(e.target.checked);
+                    localStorage.setItem('beamdeck_haptics', String(e.target.checked));
+                  }}
+                  className="accent-[#FF5733] w-5 h-5"
+                />
+              </label>
+              <div className="flex items-center justify-between p-4 text-sm text-[#A89999]">
+                <span>BeamDeck</span>
+                <span className="text-[#FF5733] font-medium">Open Source (MIT)</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <nav className="grid grid-cols-2 gap-2 pt-3 border-t border-white/10">
+          <button
+            onClick={() => setTab('connect')}
+            className={`flex flex-col items-center py-2 rounded-2xl text-xs font-medium ${
+              tab === 'connect' ? 'bg-[#2A1515] text-[#FF5733]' : 'text-[#A89999]'
+            }`}
+          >
+            <Search className="w-5 h-5 mb-1" />
+            Connect
+          </button>
+          <button
+            onClick={() => setTab('settings')}
+            className={`flex flex-col items-center py-2 rounded-2xl text-xs font-medium ${
+              tab === 'settings' ? 'bg-[#2A1515] text-[#FF5733]' : 'text-[#A89999]'
+            }`}
+          >
+            <Settings className="w-5 h-5 mb-1" />
+            Settings
+          </button>
+        </nav>
+
+        {showQrScanner && (
+          <QrScannerModal
+            onDecoded={(newHost, newToken) => {
+              setHost(newHost);
+              setToken(newToken);
+              localStorage.setItem('ppt_token', newToken);
+              setConnectAttempt((n) => n + 1);
+              setShowQrScanner(false);
+            }}
+            onClose={() => setShowQrScanner(false)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // 2. Connected, Ready to Start Slideshow
+  if (!state.inSlideshow) {
+    return (
+      <div className="flex flex-col h-dvh justify-between p-5 max-w-md mx-auto">
+        <div className="flex items-center justify-between">
+          <button
+            onClick={() => wsRef.current?.close()}
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#5C1814] text-sm font-medium"
+          >
+            <X className="w-4 h-4" />
+            Disconnect
+          </button>
+          <span className="text-xs text-[#A89999]">{state.machineName}</span>
+        </div>
+
+        <div className="flex flex-col items-center text-center gap-8 my-auto">
+          <div className="w-full rounded-2xl bg-[#1E1010] border border-white/10 p-5">
+            <Layers className="w-7 h-7 text-[#FF5733] mx-auto mb-2" />
+            <p className="font-semibold text-lg truncate">{state.fileName}</p>
+            <p className="text-sm text-[#A89999] mt-1">
+              {state.totalSlides > 0
+                ? `${state.totalSlides} slides • Ready to start`
+                : 'Works with PDF, Google Slides, Canva & PowerPoint'}
+            </p>
+          </div>
+
+          <button
+            onClick={() => {
+              buzz(25);
+              sendCommand('start');
+            }}
+            className="w-36 h-36 rounded-full bg-[#FF5733] active:scale-95 transition flex items-center justify-center shadow-[0_0_50px_rgba(255,87,51,0.35)]"
+          >
+            <Play className="w-14 h-14 text-[#120707] fill-[#120707] ml-1.5" />
+          </button>
+
+          <button
+            onClick={() => {
+              buzz(20);
+              sendCommand('startCurrent');
+            }}
+            className="px-6 py-3 rounded-full border border-white/20 bg-[#1E1010] text-sm font-medium active:scale-95 transition"
+          >
+            Start from Current Slide
+          </button>
+        </div>
+
+        <div className="h-4" />
+      </div>
+    );
+  }
+
+  // 3. Active Slideshow Remote
+  const showCurrent =
+    layout === 'current' ||
+    layout === 'current_notes' ||
+    layout === 'current_next' ||
+    layout === 'current_next_notes';
+  const showNext =
+    layout === 'next_notes' || layout === 'current_next' || layout === 'current_next_notes';
+  const showNotes =
+    layout === 'notes' ||
+    layout === 'current_notes' ||
+    layout === 'next_notes' ||
+    layout === 'current_next_notes';
+
+  return (
+    <div className="flex flex-col h-dvh p-4 gap-3 max-w-md mx-auto relative">
+      {/* Top Status & Action Bar */}
+      <div className="flex items-center justify-between text-xs text-[#A89999]">
+        <span className="truncate max-w-[72%]">{state.fileName}</span>
+        <span className="tabular-nums font-medium">{formatElapsed(elapsedSeconds)}</span>
+      </div>
+
+      <div className="flex items-center justify-between">
+        <button
+          onClick={() => {
+            buzz(25);
+            sendCommand('end');
+          }}
+          className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#5C1814] text-sm font-medium active:scale-95 transition"
+        >
+          <Square className="w-3.5 h-3.5 fill-current" />
+          End Slideshow
+        </button>
+
+        <div className="flex items-center rounded-full bg-[#1E1010] border border-white/10 p-1">
+          <button
+            onClick={() => setShowLayoutMenu(true)}
+            className="p-2 rounded-full hover:bg-white/10"
+            title="Layout"
+          >
+            <LayoutGrid className="w-5 h-5" />
+          </button>
+          <button
+            onClick={() => setShowPreviews(true)}
+            className="p-2 rounded-full hover:bg-white/10"
+            title="Slide Previews"
+          >
+            <GalleryVerticalEnd className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+        {(showCurrent || showNext) && (
+          <div className={`grid gap-2 ${showCurrent && showNext ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {showCurrent && (
+              <div className="rounded-2xl bg-[#1E1010] border border-white/10 overflow-hidden aspect-video relative">
+                <img
+                  src={slideImgUrl(state.currentSlide)}
+                  alt={`Slide ${state.currentSlide}`}
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute bottom-1.5 left-2 text-[11px] bg-black/70 px-2 py-0.5 rounded-full">
+                  Current • {state.currentSlide}
+                </span>
+              </div>
+            )}
+            {showNext && state.currentSlide < state.totalSlides && (
+              <div className="rounded-2xl bg-[#1E1010] border border-white/10 overflow-hidden aspect-video relative opacity-85">
+                <img
+                  src={slideImgUrl(state.currentSlide + 1)}
+                  alt={`Slide ${state.currentSlide + 1}`}
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute bottom-1.5 left-2 text-[11px] bg-black/70 px-2 py-0.5 rounded-full">
+                  Next • {state.currentSlide + 1}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {showNotes && (
+          <div className="flex-1 min-h-0 rounded-2xl bg-[#1E1010] border border-white/10 p-4 flex flex-col justify-between">
+            <div
+              className="overflow-y-auto leading-relaxed whitespace-pre-wrap"
+              style={{ fontSize: `${notesFontSize}px` }}
+            >
+              {state.notes?.trim() ? (
+                state.notes
+              ) : (
+                <span className="text-[#A89999] italic">No speaker notes for this slide.</span>
+              )}
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-white/10 mt-2">
+              <span className="text-xs text-[#A89999] tabular-nums">
+                {state.currentSlide}/{state.totalSlides}
+              </span>
+              <div className="flex items-center rounded-full bg-[#2A1515] overflow-hidden text-xs">
+                <button
+                  onClick={() => setNotesFontSize((s) => {
+                    const next = Math.max(12, s - 2);
+                    localStorage.setItem('beamdeck_notes_size', String(next));
+                    return next;
+                  })}
+                  className="px-3 py-1 hover:bg-white/10"
+                >
+                  A−
+                </button>
+                <button
+                  onClick={() => setNotesFontSize((s) => {
+                    const next = Math.min(30, s + 2);
+                    localStorage.setItem('beamdeck_notes_size', String(next));
+                    return next;
+                  })}
+                  className="px-3 py-1 hover:bg-white/10 border-l border-white/10"
+                >
+                  A+
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Large < and > Navigation Pads */}
+      {showSlideButtons && (
+        <div className="grid grid-cols-2 gap-3 h-44 shrink-0">
+          <button
+            onClick={() => {
+              buzz();
+              sendCommand('prev');
+            }}
+            className="rounded-3xl bg-[#4B1411] active:bg-[#6A1D19] active:scale-[0.98] transition flex items-center justify-center"
+          >
+            <ChevronLeft className="w-14 h-14 text-[#F3C6BE]" />
+          </button>
+          <button
+            onClick={() => {
+              buzz();
+              sendCommand('next');
+            }}
+            className="rounded-3xl bg-[#4B1411] active:bg-[#6A1D19] active:scale-[0.98] transition flex items-center justify-center"
+          >
+            <ChevronRight className="w-14 h-14 text-[#F3C6BE]" />
+          </button>
+        </div>
+      )}
+
+      {/* Bottom Utility Dock */}
+      <div className="flex items-center justify-between pt-1">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              buzz();
+              sendCommand('first');
+            }}
+            className="w-11 h-11 rounded-full bg-[#1E1010] border border-white/10 flex items-center justify-center active:scale-95"
+            title="First slide"
+          >
+            <SkipBack className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => {
+              buzz();
+              sendCommand('blackScreen');
+            }}
+            className="px-4 h-11 rounded-full bg-[#1E1010] border border-white/10 text-xs font-medium active:scale-95"
+          >
+            Blank Screen
+          </button>
+        </div>
+
+        <button
+          onClick={() => {
+            buzz(20);
+            const next = !laserPadOpen;
+            setLaserPadOpen(next);
+            sendCommand('laserToggle', { active: next });
+          }}
+          className={`w-12 h-12 rounded-full flex items-center justify-center transition ${
+            laserPadOpen ? 'bg-[#FF5733] text-[#120707]' : 'bg-[#4B1411] text-[#F3C6BE]'
+          }`}
+          title="Laser Pointer Touchpad"
+        >
+          <MousePointer2 className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Laser Pointer Touchpad Modal */}
+      {laserPadOpen && (
+        <LaserPointerModal
+          onSend={sendCommand}
+          onBuzz={buzz}
+          onClose={() => {
+            setLaserPadOpen(false);
+            sendCommand('laserToggle', { active: false });
+          }}
+        />
+      )}
+
+      {/* Layout Picker Modal */}
+      {showLayoutMenu && (
+        <div className="fixed inset-0 bg-black/70 z-40 flex items-center justify-center p-5">
+          <div className="w-full max-w-sm rounded-3xl bg-[#1E1010] border border-white/10 p-4 space-y-2">
+            <div className="flex items-center justify-between pb-2">
+              <span className="font-semibold">Layout</span>
+              <button onClick={() => setShowLayoutMenu(false)}>
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {LAYOUT_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                onClick={() => {
+                  setLayout(opt.id);
+                  localStorage.setItem('beamdeck_layout', opt.id);
+                  setShowLayoutMenu(false);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm ${
+                  layout === opt.id ? 'bg-[#4B1411] text-white' : 'hover:bg-white/5 text-[#D8C8C8]'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {layout === opt.id && <Check className="w-4 h-4 text-[#FF5733]" />}
+              </button>
+            ))}
+            <label className="flex items-center justify-between pt-3 border-t border-white/10 px-2 text-sm">
+              <span>Show slide buttons</span>
+              <input
+                type="checkbox"
+                checked={showSlideButtons}
+                onChange={(e) => setShowSlideButtons(e.target.checked)}
+                className="accent-[#FF5733] w-5 h-5"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {/* Slide Previews Drawer */}
+      {showPreviews && (
+        <div className="fixed inset-0 bg-black/70 z-40 flex justify-end">
+          <div className="w-4/5 max-w-xs h-full bg-[#1A0C0C] border-l border-white/10 p-4 flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div>
+                <h2 className="font-semibold">Slide Previews</h2>
+                <p className="text-xs text-[#A89999]">
+                  {state.currentSlide}/{state.totalSlides}
+                </p>
+              </div>
+              <button onClick={() => setShowPreviews(false)}>
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-3 py-3">
+              {Array.from({ length: state.totalSlides }, (_, i) => i + 1).map((idx) => (
+                <button
+                  key={idx}
+                  onClick={() => {
+                    buzz();
+                    sendCommand('goto', { slide: idx });
+                    setShowPreviews(false);
+                  }}
+                  className={`w-full rounded-2xl overflow-hidden border text-left transition ${
+                    idx === state.currentSlide
+                      ? 'border-[#FF5733] bg-[#4B1411]/40'
+                      : 'border-white/10 bg-[#1E1010]'
+                  }`}
+                >
+                  <img
+                    src={slideImgUrl(idx)}
+                    alt={`Slide ${idx}`}
+                    className="w-full aspect-video object-cover bg-black/40"
+                    loading="lazy"
+                  />
+                  <div className="flex items-center justify-between px-3 py-2 text-xs">
+                    <span>Slide {idx}</span>
+                    {idx === state.currentSlide && <Check className="w-4 h-4 text-[#FF5733]" />}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

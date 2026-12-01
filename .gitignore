@@ -1,0 +1,13 @@
+# Dependencies & build outputs
+node_modules/
+mobile/dist/
+desktop/bin/
+desktop/obj/
+desktop/wwwroot/
+release/
+
+# Cache & logs
+.slide-cache/
+*.log
+.DS_Store
+Thumbs.db

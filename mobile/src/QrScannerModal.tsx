@@ -1,0 +1,123 @@
+import { useEffect, useRef, useState } from 'react';
+import jsQR from 'jsqr';
+import { ArrowLeft, Monitor } from 'lucide-react';
+
+interface QrScannerModalProps {
+  onDecoded: (host: string, token: string) => void;
+  onClose: () => void;
+}
+
+export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const handlePayload = (raw: string): boolean => {
+    try {
+      const url = new URL(raw);
+      const token = url.searchParams.get('token');
+      if (token) {
+        onDecoded(url.host, token);
+        return true;
+      }
+    } catch {
+      // Not a valid PPTControl URL
+    }
+    setStatusMsg('Invalid QR Code — scan the pairing QR code shown in BeamDeck Desktop.');
+    return false;
+  };
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let rafId = 0;
+    let cancelled = false;
+
+    const startLive = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setStatusMsg('Camera requires HTTPS. Open the https:// QR URL from BeamDeck Desktop.');
+        return;
+      }
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } }
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+
+        const scanFrame = () => {
+          if (cancelled) return;
+          const video = videoRef.current;
+          const canvas = canvasRef.current;
+          if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const code = jsQR(imgData.data, imgData.width, imgData.height);
+              if (code && handlePayload(code.data)) {
+                return;
+              }
+            }
+          }
+          rafId = requestAnimationFrame(scanFrame);
+        };
+        rafId = requestAnimationFrame(scanFrame);
+      } catch {
+        setStatusMsg('Camera permission denied or HTTPS required.');
+      }
+    };
+
+    startLive();
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  return (
+    <div className="fixed inset-0 bg-black z-50 flex flex-col">
+      {/* Top Bar */}
+      <div className="flex items-center gap-3 px-4 py-3 bg-[#120707]/90 border-b border-white/10">
+        <button onClick={onClose} className="p-1.5 rounded-full hover:bg-white/10">
+          <ArrowLeft className="w-6 h-6 text-white" />
+        </button>
+        <h2 className="text-lg font-semibold text-white">Scan QR Code</h2>
+      </div>
+
+      {/* Full-Screen Camera Viewfinder */}
+      <div className="flex-1 relative overflow-hidden bg-black flex items-center justify-center">
+        <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+        <canvas ref={canvasRef} className="hidden" />
+
+        {/* Centered Rounded Square Scan Box */}
+        <div className="relative w-64 h-64 rounded-3xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] pointer-events-none" />
+
+        {/* Bottom Prompt / Error Pill */}
+        <div className="absolute inset-x-4 bottom-6 flex flex-col items-center gap-2 pointer-events-none">
+          {statusMsg && (
+            <div className="w-full max-w-sm rounded-2xl bg-[#1E1010]/95 border border-[#FF5733]/40 px-4 py-2.5 text-xs text-white text-center">
+              {statusMsg}
+            </div>
+          )}
+          <div className="w-full max-w-sm rounded-2xl bg-white/95 text-[#120707] px-4 py-3 flex items-center gap-3 shadow-xl">
+            <Monitor className="w-5 h-5 text-[#FF5733] shrink-0" />
+            <span className="text-xs font-medium">
+              Scan the pairing QR code shown in BeamDeck Desktop on your computer.
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

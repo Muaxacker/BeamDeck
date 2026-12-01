@@ -1,0 +1,40 @@
+name: Release BeamDeck Windows
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+          include-prerelease: true
+
+      - name: Build Mobile PWA
+        run: |
+          npm --prefix mobile ci
+          npm run build:mobile
+
+      - name: Publish Single-File Windows Executable
+        run: dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o release
+
+      - name: Rename Portable Executable
+        run: Move-Item release/BeamDeck.Desktop.exe release/BeamDeck-win-x64.exe
+
+      - name: Upload GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/BeamDeck-win-x64.exe
