@@ -41,7 +41,7 @@ jobs:
           npm run build:mobile
 
       - name: Publish Windows Executable
-        run: dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.ver.outputs.version }} -o release/publish
+        run: dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o release/publish
 
       - name: Copy Portable Executable
         run: Copy-Item release/publish/BeamDeck.Desktop.exe release/BeamDeck-win-x64.exe
