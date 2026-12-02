@@ -10,6 +10,13 @@ export interface PresentationState {
   laserActive: boolean;
 }
 
+export interface CommandResult {
+  type: 'command_result';
+  commandId?: string | null;
+  success: boolean;
+  message: string;
+}
+
 export type LayoutMode =
   | 'remote'
   | 'notes'

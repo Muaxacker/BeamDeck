@@ -26,16 +26,30 @@ export function LaserPointerModal({ onSend, onBuzz, onClose }: LaserPointerModal
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const trailRef = useRef<TrailPoint[]>([]);
   const lastTouchRef = useRef<{ x: number; y: number } | null>(null);
+  const pendingDeltaRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const movedRef = useRef(false);
   const holdTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     onSend('laserSize', { size: laserSize });
+    pendingDeltaRef.current = { dx: 0, dy: 0 };
+    lastTouchRef.current = null;
   }, []);
 
   useEffect(() => {
     let rafId = 0;
     const render = () => {
+      // Batch & flush accumulated movement deltas once per animation frame (~60Hz max)
+      const pending = pendingDeltaRef.current;
+      if (pending.dx !== 0 || pending.dy !== 0) {
+        const dx = Math.max(-200, Math.min(200, Math.round(pending.dx)));
+        const dy = Math.max(-200, Math.min(200, Math.round(pending.dy)));
+        pendingDeltaRef.current = { dx: 0, dy: 0 };
+        if (dx !== 0 || dy !== 0) {
+          onSend('laserMove', { dx, dy });
+        }
+      }
+
       const canvas = canvasRef.current;
       if (canvas) {
         const ctx = canvas.getContext('2d');
@@ -123,10 +137,13 @@ export function LaserPointerModal({ onSend, onBuzz, onClose }: LaserPointerModal
         <div className="space-y-3 px-1">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[#E8D8D8]">Laser Size</span>
+              <label htmlFor="laser-size-range" className="font-medium text-[#E8D8D8]">
+                Laser Size
+              </label>
               <span className="tabular-nums text-[#A89999]">{laserSize} px</span>
             </div>
             <input
+              id="laser-size-range"
               type="range"
               min={16}
               max={72}
@@ -145,10 +162,13 @@ export function LaserPointerModal({ onSend, onBuzz, onClose }: LaserPointerModal
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[#E8D8D8]">Sensitivity</span>
+              <label htmlFor="laser-sens-range" className="font-medium text-[#E8D8D8]">
+                Sensitivity
+              </label>
               <span className="tabular-nums text-[#A89999]">{sensitivity.toFixed(2)}</span>
             </div>
             <input
+              id="laser-sens-range"
               type="range"
               min={0.5}
               max={4.0}
@@ -166,6 +186,8 @@ export function LaserPointerModal({ onSend, onBuzz, onClose }: LaserPointerModal
 
         {/* Touchpad Surface */}
         <div
+          role="application"
+          aria-label="Laser pointer touchpad"
           className="flex-1 rounded-2xl bg-[#2A1515] border border-white/10 relative overflow-hidden touch-none flex flex-col items-center justify-center text-center px-6"
           onTouchStart={(e) => {
             const t = e.touches[0];
@@ -192,11 +214,8 @@ export function LaserPointerModal({ onSend, onBuzz, onClose }: LaserPointerModal
                 movedRef.current = true;
                 clearHoldTimer();
               }
-              const dx = Math.round(rawDx * sensitivity);
-              const dy = Math.round(rawDy * sensitivity);
-              if (dx !== 0 || dy !== 0) {
-                onSend('laserMove', { dx, dy });
-              }
+              pendingDeltaRef.current.dx += rawDx * sensitivity;
+              pendingDeltaRef.current.dy += rawDy * sensitivity;
             }
             lastTouchRef.current = { x: t.clientX, y: t.clientY };
           }}
@@ -207,6 +226,12 @@ export function LaserPointerModal({ onSend, onBuzz, onClose }: LaserPointerModal
               onSend('leftClick');
             }
             lastTouchRef.current = null;
+          }}
+          onTouchCancel={() => {
+            clearHoldTimer();
+            pendingDeltaRef.current = { dx: 0, dy: 0 };
+            lastTouchRef.current = null;
+            movedRef.current = true;
           }}
         >
           <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />

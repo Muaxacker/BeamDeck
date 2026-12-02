@@ -2,12 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/**']
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
-  build:
+  test-and-build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,10 +23,14 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
-      - name: Install & Build Mobile PWA
+      - name: Install, Test & Build Mobile PWA
         run: |
           npm --prefix mobile ci
+          npm --prefix mobile test
           npm run build:mobile
+
+      - name: Run Desktop Unit & Integration Tests
+        run: dotnet test desktop.Tests/BeamDeck.Desktop.Tests.csproj -c Release
 
       - name: Build Desktop App
         run: npm run build:desktop

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -9,7 +8,8 @@ using BeamDeck.Desktop.UI;
 if (args.Length >= 2 && args[0] == "--capture-qr")
 {
     ApplicationConfiguration.Initialize();
-    using var form = new QrPairingForm("beamdeck-demo-token", 5177);
+    var demoPairing = new PairingService("beamdeck-demo-token");
+    using var form = new QrPairingForm(demoPairing, AppConfig.HttpPort);
     form.StartPosition = FormStartPosition.Manual;
     form.Location = new System.Drawing.Point(-2000, -2000);
     form.Show();
@@ -21,21 +21,27 @@ if (args.Length >= 2 && args[0] == "--capture-qr")
     return;
 }
 
-const int HttpsPort = 5177;
-const int HttpPort = 5178;
+const string SingleInstanceMutexName = "Local\\BeamDeck.Desktop.SingleInstance";
+const string BringToFrontEventName = "Local\\BeamDeck.Desktop.BringToFront";
 
-// Ensure only one BeamDeck Desktop instance owns ports 5177/5178
-var currentPid = Environment.ProcessId;
-foreach (var proc in Process.GetProcessesByName("BeamDeck.Desktop")
-             .Concat(Process.GetProcessesByName("PPTControl.Desktop")))
+using var singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out bool isFirstInstance);
+if (!isFirstInstance)
 {
-    if (proc.Id != currentPid)
+    try
     {
-        try { proc.Kill(true); proc.WaitForExit(2000); } catch { }
+        using var ev = EventWaitHandle.OpenExisting(BringToFrontEventName);
+        ev.Set();
     }
+    catch
+    {
+        MessageBox.Show("BeamDeck Desktop is already running in the system tray.", "BeamDeck Desktop",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+    return;
 }
 
-var sessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+using var bringToFrontEvent = new EventWaitHandle(false, EventResetMode.AutoReset, BringToFrontEventName);
+var pairingService = new PairingService();
 
 static X509Certificate2 CreateSelfSignedCert()
 {
@@ -45,18 +51,20 @@ static X509Certificate2 CreateSelfSignedCert()
     return X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pfx), (string?)null);
 }
 
-var pptBridge = new PowerPointBridge();
+using var pptBridge = new PowerPointBridge();
 var wsHub = new WebSocketHub(pptBridge);
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.ClearProviders();
+
 var serverCert = CreateSelfSignedCert();
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.Listen(IPAddress.Any, HttpsPort, listenOptions =>
+    options.Listen(IPAddress.Any, AppConfig.HttpsPort, listenOptions =>
     {
         listenOptions.UseHttps(serverCert);
     });
-    options.Listen(IPAddress.Any, HttpPort);
+    options.Listen(IPAddress.Any, AppConfig.HttpPort);
 });
 
 var app = builder.Build();
@@ -64,27 +72,31 @@ app.UseWebSockets();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-app.MapGet("/api/health", () => Results.Ok(new
+app.MapGet(AppConfig.HealthPath, () => Results.Ok(new
 {
     status = "ok",
     machine = Environment.MachineName,
-    version = "1.0.0"
+    version = AppConfig.AppVersion,
+    connectedClients = wsHub.ConnectedCount
 }));
 
-app.MapGet("/api/slides/{index:int}.png", (int index, HttpContext ctx) =>
+app.MapGet($"{AppConfig.SlidesPathPrefix}/{{index:int}}.png", async (int index, HttpContext ctx) =>
 {
     var token = ctx.Request.Query["token"].ToString();
-    if (!string.Equals(token, sessionToken, StringComparison.Ordinal))
+    if (!pairingService.ValidateToken(token))
+    {
+        AppLogger.Warn("Auth", $"Unauthorized slide image request from {ctx.Connection.RemoteIpAddress}.");
         return Results.Unauthorized();
+    }
 
-    var path = pptBridge.EnsureSlideImage(index);
+    var path = await pptBridge.EnsureSlideImageAsync(index, ctx.RequestAborted);
     if (path is null || !File.Exists(path))
         return Results.NotFound();
 
     return Results.File(path, "image/png");
 });
 
-app.Map("/ws", async (HttpContext ctx) =>
+app.Map(AppConfig.WsPath, async (HttpContext ctx) =>
 {
     if (!ctx.WebSockets.IsWebSocketRequest)
     {
@@ -93,8 +105,9 @@ app.Map("/ws", async (HttpContext ctx) =>
     }
 
     var token = ctx.Request.Query["token"].ToString();
-    if (!string.Equals(token, sessionToken, StringComparison.Ordinal))
+    if (!pairingService.ValidateToken(token))
     {
+        AppLogger.Warn("Auth", $"Rejected WebSocket pairing attempt from {ctx.Connection.RemoteIpAddress}.");
         ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
         return;
     }
@@ -105,37 +118,51 @@ app.Map("/ws", async (HttpContext ctx) =>
 
 using var cts = new CancellationTokenSource();
 
-// Background state sync loop (broadcasts active PowerPoint slide/notes changes)
+// Background state sync loop (broadcasts only on meaningful changes or periodic fallback)
 _ = Task.Run(async () =>
 {
     while (!cts.Token.IsCancellationRequested)
     {
         if (wsHub.ConnectedCount > 0)
-            await wsHub.BroadcastStateAsync(cts.Token);
+            await wsHub.BroadcastStateAsync(force: false, cts.Token);
 
-        await Task.Delay(500, cts.Token);
+        await Task.Delay(AppConfig.StatePollInterval, cts.Token);
     }
 }, cts.Token);
 
-// Start embedded Kestrel web/WebSocket server and surface any port binding error
 try
 {
     app.StartAsync(cts.Token).GetAwaiter().GetResult();
+    AppLogger.Info("Server", $"BeamDeck v{AppConfig.AppVersion} listening on HTTP {AppConfig.HttpPort} and HTTPS {AppConfig.HttpsPort}.");
 }
 catch (Exception ex)
 {
+    AppLogger.Error("Server", $"Failed to bind HTTP {AppConfig.HttpPort} / HTTPS {AppConfig.HttpsPort}.", ex);
     MessageBox.Show(
-        $"BeamDeck could not start its local server on port {HttpPort}.\n\n{ex.Message}",
+        $"BeamDeck could not start its local server on port {AppConfig.HttpPort}.\n\n{ex.Message}",
         "BeamDeck Desktop",
         MessageBoxButtons.OK,
         MessageBoxIcon.Error);
     return;
 }
 
-// Run WinForms System Tray on the main STA thread
 ApplicationConfiguration.Initialize();
-using var trayContext = new TrayApplicationContext(sessionToken, HttpPort, wsHub, pptBridge);
+using var trayContext = new TrayApplicationContext(pairingService, AppConfig.HttpPort, wsHub, pptBridge);
+
+// Listen for second-instance activation signal to bring QR window forward
+var uiSync = SynchronizationContext.Current;
+_ = Task.Run(() =>
+{
+    while (!cts.Token.IsCancellationRequested)
+    {
+        if (bringToFrontEvent.WaitOne(500))
+            uiSync?.Post(_ => trayContext.ShowQrDialog(), null);
+    }
+}, cts.Token);
+
 Application.Run(trayContext);
 
+AppLogger.Info("Server", "BeamDeck Desktop shutting down.");
 cts.Cancel();
+try { await wsHub.DisconnectAllAsync(); } catch { }
 try { app.StopAsync().GetAwaiter().GetResult(); } catch { }

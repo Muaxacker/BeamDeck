@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { ArrowLeft, Camera, Loader2, Monitor } from 'lucide-react';
+import { parsePairingUrl } from './utils/pairing';
 
 interface QrScannerModalProps {
   onDecoded: (host: string, token: string) => void;
@@ -15,15 +16,10 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const handlePayload = (raw: string): boolean => {
-    try {
-      const url = new URL(raw);
-      const token = url.searchParams.get('token');
-      if (token) {
-        onDecoded(url.host, token);
-        return true;
-      }
-    } catch {
-      // Not a valid BeamDeck URL
+    const parsed = parsePairingUrl(raw);
+    if (parsed) {
+      onDecoded(parsed.host, parsed.token);
+      return true;
     }
     setStatusMsg('Invalid QR Code — scan the pairing QR code shown in BeamDeck Desktop.');
     return false;

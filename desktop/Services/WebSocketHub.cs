@@ -7,11 +7,73 @@ namespace BeamDeck.Desktop.Services;
 
 public sealed class WebSocketHub
 {
-    private readonly ConcurrentDictionary<string, WebSocket> _clients = new();
-    private readonly PowerPointBridge _ppt;
+    private sealed class ClientSession : IDisposable
+    {
+        public string Id { get; }
+        public WebSocket Socket { get; }
+        public SemaphoreSlim SendLock { get; } = new(1, 1);
+        private readonly Queue<DateTimeOffset> _commandTimestamps = new();
+
+        public ClientSession(string id, WebSocket socket)
+        {
+            Id = id;
+            Socket = socket;
+        }
+
+        public bool TryConsumeRateLimit(int maxPerSecond)
+        {
+            var now = DateTimeOffset.UtcNow;
+            lock (_commandTimestamps)
+            {
+                while (_commandTimestamps.Count > 0 && (now - _commandTimestamps.Peek()).TotalSeconds >= 1.0)
+                    _commandTimestamps.Dequeue();
+
+                if (_commandTimestamps.Count >= maxPerSecond)
+                    return false;
+
+                _commandTimestamps.Enqueue(now);
+                return true;
+            }
+        }
+
+        public async Task<bool> SendBytesAsync(ReadOnlyMemory<byte> payload, CancellationToken ct)
+        {
+            if (Socket.State != WebSocketState.Open)
+                return false;
+
+            await SendLock.WaitAsync(ct);
+            try
+            {
+                if (Socket.State != WebSocketState.Open)
+                    return false;
+
+                await Socket.SendAsync(payload, WebSocketMessageType.Text, true, ct);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                SendLock.Release();
+            }
+        }
+
+        public void Dispose()
+        {
+            SendLock.Dispose();
+        }
+    }
+
+    private readonly ConcurrentDictionary<string, ClientSession> _clients = new();
+    private readonly IPresentationController _ppt;
+    private readonly object _stateLock = new();
+    private PresentationState? _lastBroadcastState;
+    private DateTimeOffset _lastBroadcastAt = DateTimeOffset.MinValue;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public WebSocketHub(PowerPointBridge ppt)
+    public WebSocketHub(IPresentationController ppt)
     {
         _ppt = ppt;
     }
@@ -20,91 +82,180 @@ public sealed class WebSocketHub
 
     public async Task HandleClientAsync(WebSocket socket, CancellationToken ct)
     {
-        var id = Guid.NewGuid().ToString("N");
-        _clients[id] = socket;
+        if (_clients.Count >= AppConfig.MaxConnectedClients)
+        {
+            AppLogger.Warn("WebSocket", "Connection rejected: maximum client limit reached.");
+            await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Too many connected clients", CancellationToken.None);
+            return;
+        }
+
+        var id = Guid.NewGuid().ToString("N")[..8];
+        var session = new ClientSession(id, socket);
+        _clients[id] = session;
+        AppLogger.Info("WebSocket", $"Client {id} connected (total={_clients.Count}).");
 
         try
         {
-            await SendStateAsync(socket, ct);
+            var initialState = await _ppt.GetStateAsync(ct);
+            var initialPayload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(initialState, JsonOptions));
+            await session.SendBytesAsync(initialPayload, ct);
 
-            var buffer = new byte[4096];
             while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
-                var result = await socket.ReceiveAsync(buffer, ct);
-                if (result.MessageType == WebSocketMessageType.Close)
+                var message = await ReceiveFullTextMessageAsync(socket, AppConfig.MaxWebSocketMessageBytes, ct);
+                if (message.Closed)
                     break;
 
-                var json = Encoding.UTF8.GetString(buffer, 0, result.Count);
-                HandleCommand(json);
-                await BroadcastStateAsync(ct);
+                if (message.ErrorStatus is { } status)
+                {
+                    AppLogger.Warn("WebSocket", $"Closing client {id}: {message.ErrorReason}");
+                    await socket.CloseAsync(status, message.ErrorReason, CancellationToken.None);
+                    break;
+                }
+
+                if (!session.TryConsumeRateLimit(AppConfig.MaxCommandsPerSecond))
+                {
+                    var throttled = CommandResult.Fail(null, "Rate limit exceeded.");
+                    var throttledBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(throttled, JsonOptions));
+                    await session.SendBytesAsync(throttledBytes, ct);
+                    continue;
+                }
+
+                if (!CommandValidator.TryParseAndValidate(message.Text!, out var request, out var validationError))
+                {
+                    var invalid = CommandResult.Fail(null, validationError);
+                    var invalidBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(invalid, JsonOptions));
+                    await session.SendBytesAsync(invalidBytes, ct);
+                    continue;
+                }
+
+                var result = await _ppt.ExecuteCommandAsync(id, request!, ct);
+                var resultBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(result, JsonOptions));
+                await session.SendBytesAsync(resultBytes, ct);
+
+                if (request!.Action != "laserMove")
+                    await BroadcastStateAsync(force: true, ct);
             }
         }
-        catch
+        catch (OperationCanceledException)
         {
-            // Client disconnected
+            // Normal shutdown
+        }
+        catch (WebSocketException ex)
+        {
+            AppLogger.Warn("WebSocket", $"Client {id} WebSocket error: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("WebSocket", $"Unexpected error for client {id}.", ex);
         }
         finally
         {
-            _clients.TryRemove(id, out _);
-            if (socket.State == WebSocketState.Open)
+            if (_clients.TryRemove(id, out var removed))
             {
-                await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed", CancellationToken.None);
+                _ppt.OnClientDisconnected(id);
+                removed.Dispose();
+                AppLogger.Info("WebSocket", $"Client {id} disconnected (total={_clients.Count}).");
+            }
+
+            if (socket.State == WebSocketState.CloseReceived)
+            {
+                try
+                {
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Closed", CancellationToken.None);
+                }
+                catch { }
+            }
+            else if (socket.State == WebSocketState.Open)
+            {
+                try
+                {
+                    await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed", CancellationToken.None);
+                }
+                catch { }
             }
         }
     }
 
-    public async Task BroadcastStateAsync(CancellationToken ct = default)
+    public async Task BroadcastStateAsync(bool force = false, CancellationToken ct = default)
     {
-        var state = _ppt.GetState();
-        var payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(state, JsonOptions));
+        _ppt.CheckLaserInactivity();
+        var state = await _ppt.GetStateAsync(ct);
 
-        foreach (var (id, ws) in _clients)
+        lock (_stateLock)
         {
-            if (ws.State != WebSocketState.Open)
-            {
-                _clients.TryRemove(id, out _);
-                continue;
-            }
-
-            try
-            {
-                await ws.SendAsync(payload, WebSocketMessageType.Text, true, ct);
-            }
-            catch
-            {
-                _clients.TryRemove(id, out _);
-            }
-        }
-    }
-
-    private async Task SendStateAsync(WebSocket ws, CancellationToken ct)
-    {
-        var state = _ppt.GetState();
-        var payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(state, JsonOptions));
-        await ws.SendAsync(payload, WebSocketMessageType.Text, true, ct);
-    }
-
-    private void HandleCommand(string json)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("action", out var actionProp))
+            var elapsed = DateTimeOffset.UtcNow - _lastBroadcastAt;
+            if (!force && _lastBroadcastState == state && elapsed < AppConfig.PeriodicBroadcastInterval)
                 return;
 
-            var action = actionProp.GetString() ?? string.Empty;
-            int? slide = root.TryGetProperty("slide", out var s) && s.TryGetInt32(out var sv) ? sv : null;
-            int dx = root.TryGetProperty("dx", out var dxp) && dxp.TryGetInt32(out var dxv) ? dxv : 0;
-            int dy = root.TryGetProperty("dy", out var dyp) && dyp.TryGetInt32(out var dyv) ? dyv : 0;
-            bool? active = root.TryGetProperty("active", out var ap) ? ap.GetBoolean() : null;
-            int? size = root.TryGetProperty("size", out var sz) && sz.TryGetInt32(out var szv) ? szv : null;
+            _lastBroadcastState = state;
+            _lastBroadcastAt = DateTimeOffset.UtcNow;
+        }
 
-            _ppt.ExecuteCommand(action, slide, dx, dy, active, size);
-        }
-        catch
+        var payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(state, JsonOptions));
+        foreach (var (id, session) in _clients)
         {
-            // Malformed command ignored
+            var ok = await session.SendBytesAsync(payload, ct);
+            if (!ok && _clients.TryRemove(id, out var dead))
+            {
+                _ppt.OnClientDisconnected(id);
+                dead.Dispose();
+            }
         }
+    }
+
+    public async Task DisconnectAllAsync()
+    {
+        foreach (var (id, session) in _clients)
+        {
+            if (_clients.TryRemove(id, out _))
+            {
+                _ppt.OnClientDisconnected(id);
+                if (session.Socket.State == WebSocketState.Open)
+                {
+                    try
+                    {
+                        await session.Socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Session revoked", CancellationToken.None);
+                    }
+                    catch { }
+                }
+                session.Dispose();
+            }
+        }
+        AppLogger.Info("WebSocket", "All connected clients disconnected.");
+    }
+
+    private readonly record struct ReceiveOutcome(
+        bool Closed,
+        string? Text,
+        WebSocketCloseStatus? ErrorStatus,
+        string? ErrorReason);
+
+    private static async Task<ReceiveOutcome> ReceiveFullTextMessageAsync(
+        WebSocket socket,
+        int maxBytes,
+        CancellationToken ct)
+    {
+        var buffer = new byte[4096];
+        using var ms = new MemoryStream();
+
+        while (true)
+        {
+            var result = await socket.ReceiveAsync(buffer, ct);
+            if (result.MessageType == WebSocketMessageType.Close)
+                return new ReceiveOutcome(true, null, null, null);
+
+            if (result.MessageType == WebSocketMessageType.Binary)
+                return new ReceiveOutcome(false, null, WebSocketCloseStatus.InvalidMessageType, "Binary messages are not supported.");
+
+            if (ms.Length + result.Count > maxBytes)
+                return new ReceiveOutcome(false, null, WebSocketCloseStatus.MessageTooBig, "Message exceeds maximum size.");
+
+            ms.Write(buffer, 0, result.Count);
+            if (result.EndOfMessage)
+                break;
+        }
+
+        return new ReceiveOutcome(false, Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length), null, null);
     }
 }

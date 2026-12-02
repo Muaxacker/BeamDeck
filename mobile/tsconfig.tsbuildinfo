@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/laserpointermodal.tsx","./src/qrscannermodal.tsx","./src/main.tsx","./src/types.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/laserpointermodal.tsx","./src/qrscannermodal.tsx","./src/main.tsx","./src/types.ts","./src/__tests__/pairing.test.ts","./src/__tests__/semver.test.ts","./src/utils/pairing.ts","./src/utils/semver.ts"],"version":"5.9.3"}
