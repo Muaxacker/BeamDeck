@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
-import { ArrowLeft, Camera, Monitor } from 'lucide-react';
+import { ArrowLeft, Camera, Loader2, Monitor } from 'lucide-react';
 
 interface QrScannerModalProps {
   onDecoded: (host: string, token: string) => void;
@@ -11,6 +11,7 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [liveSupported, setLiveSupported] = useState(true);
+  const [cameraReady, setCameraReady] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const handlePayload = (raw: string): boolean => {
@@ -41,7 +42,11 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
 
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } }
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          }
         });
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -56,14 +61,22 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
           if (cancelled) return;
           const video = videoRef.current;
           const canvas = canvasRef.current;
-          if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA) {
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            const ctx = canvas.getContext('2d');
+          if (video && canvas && video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+            // Downscale / center-crop to max 480px for fast jsQR decoding
+            const size = Math.min(video.videoWidth, video.videoHeight);
+            const sx = Math.floor((video.videoWidth - size) / 2);
+            const sy = Math.floor((video.videoHeight - size) / 2);
+            const target = Math.min(480, size);
+
+            if (canvas.width !== target || canvas.height !== target) {
+              canvas.width = target;
+              canvas.height = target;
+            }
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
             if (ctx) {
-              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-              const code = jsQR(imgData.data, imgData.width, imgData.height);
+              ctx.drawImage(video, sx, sy, size, size, 0, 0, target, target);
+              const imgData = ctx.getImageData(0, 0, target, target);
+              const code = jsQR(imgData.data, target, target, { inversionAttempts: 'dontInvert' });
               if (code && handlePayload(code.data)) {
                 return;
               }
@@ -125,8 +138,25 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
       {/* Live Viewfinder (Capacitor / HTTPS) OR Instant Camera Capture (HTTP Browser) */}
       {liveSupported ? (
         <div className="flex-1 relative overflow-hidden bg-black flex items-center justify-center">
-          <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            onPlaying={() => setCameraReady(true)}
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 ${
+              cameraReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
           <canvas ref={canvasRef} className="hidden" />
+
+          {!cameraReady && (
+            <div className="flex flex-col items-center gap-2 text-[#A89999] z-10">
+              <Loader2 className="w-8 h-8 animate-spin text-[#FF5733]" />
+              <span className="text-xs">Starting camera...</span>
+            </div>
+          )}
+
           <div className="relative w-64 h-64 rounded-3xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] pointer-events-none" />
 
           <div className="absolute inset-x-4 bottom-6 flex flex-col items-center gap-2 pointer-events-none">

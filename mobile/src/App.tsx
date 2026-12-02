@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bluetooth,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   Monitor,
   MousePointer2,
   Play,
@@ -11,6 +13,7 @@ import {
   Settings,
   SkipBack,
   Square,
+  Wifi,
   X,
   Check,
   LayoutGrid,
@@ -96,8 +99,11 @@ export default function App() {
   const [showQrScanner, setShowQrScanner] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [updateInfo, setUpdateInfo] = useState<{ version: string; apkUrl: string } | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const manualDisconnectRef = useRef(false);
 
   const buzz = (ms = 15) => {
     if (hapticsEnabled && 'vibrate' in navigator) {
@@ -111,22 +117,34 @@ export default function App() {
     }
   }, [initialToken]);
 
+  const checkForUpdates = async (manual = false) => {
+    if (demoView) return;
+    if (manual) {
+      setCheckingUpdate(true);
+      setUpdateStatusMsg(null);
+    }
+    try {
+      const r = await fetch('https://api.github.com/repos/Muaxacker/BeamDeck/releases/latest');
+      if (!r.ok) throw new Error('Network error');
+      const data = await r.json();
+      const latest = String(data?.tag_name ?? '').replace(/^v/i, '');
+      const apk = data?.assets?.find((a: { name?: string }) => a.name === 'BeamDeck.apk');
+      if (latest && latest !== __APP_VERSION__ && latest > __APP_VERSION__ && apk?.browser_download_url) {
+        setUpdateInfo({ version: latest, apkUrl: apk.browser_download_url });
+        if (manual) setUpdateStatusMsg(`Update v${latest} available!`);
+      } else if (manual) {
+        setUpdateStatusMsg(`You're on the latest version (v${__APP_VERSION__}).`);
+      }
+    } catch {
+      if (manual) setUpdateStatusMsg('Could not check for updates. Check internet.');
+    } finally {
+      if (manual) setCheckingUpdate(false);
+    }
+  };
+
   // Check GitHub Releases for newer BeamDeck Android APK
   useEffect(() => {
-    if (demoView) return;
-    fetch('https://api.github.com/repos/Muaxacker/BeamDeck/releases/latest')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!data?.tag_name) return;
-        const latest = String(data.tag_name).replace(/^v/i, '');
-        if (latest !== __APP_VERSION__ && latest > __APP_VERSION__) {
-          const apk = data.assets?.find((a: { name?: string }) => a.name === 'BeamDeck.apk');
-          if (apk?.browser_download_url) {
-            setUpdateInfo({ version: latest, apkUrl: apk.browser_download_url });
-          }
-        }
-      })
-      .catch(() => {});
+    void checkForUpdates(false);
   }, []);
 
   useEffect(() => {
@@ -160,11 +178,13 @@ export default function App() {
     ws.onclose = (ev) => {
       window.clearTimeout(timeout);
       setConnected(false);
-      if (ev.code !== 1000) {
+      if (manualDisconnectRef.current || ev.code === 1000) {
+        manualDisconnectRef.current = false;
+        setConnStatus('idle');
+        setConnError(null);
+      } else {
         setConnStatus('error');
         setConnError((prev) => prev ?? `Disconnected from ${host} (code ${ev.code}).`);
-      } else {
-        setConnStatus('idle');
       }
     };
     ws.onerror = () => {
@@ -317,7 +337,7 @@ export default function App() {
                   <input
                     value={host}
                     onChange={(e) => setHost(e.target.value)}
-                    placeholder="192.168.1.10:5177"
+                    placeholder="192.168.1.10:5178"
                     className="w-full rounded-xl bg-[#2A1515] px-3 py-2.5 text-sm outline-none border border-white/10 focus:border-[#FF5733]"
                   />
                   <input
@@ -331,6 +351,19 @@ export default function App() {
                   />
                 </div>
               )}
+            </div>
+
+            {/* Quick Connection Guide (fills layout cleanly) */}
+            <div className="rounded-2xl bg-[#1A0D0D] border border-white/5 p-4 space-y-2.5">
+              <p className="text-xs font-semibold text-[#E8D8D8]">Quick Start</p>
+              <div className="flex items-center gap-2.5 text-xs text-[#A89999]">
+                <Wifi className="w-4 h-4 text-[#FF5733] shrink-0" />
+                <span>Connect PC &amp; phone to the same Wi-Fi or mobile hotspot</span>
+              </div>
+              <div className="flex items-center gap-2.5 text-xs text-[#A89999]">
+                <Bluetooth className="w-4 h-4 text-[#FF5733] shrink-0" />
+                <span>No Wi-Fi? Enable Bluetooth Tethering in phone settings</span>
+              </div>
             </div>
           </div>
         ) : (
@@ -373,11 +406,33 @@ export default function App() {
                   className="accent-[#FF5733] w-5 h-5"
                 />
               </label>
-              <div className="flex items-center justify-between p-4 text-sm text-[#A89999]">
-                <span>BeamDeck v{__APP_VERSION__}</span>
-                <span className="text-[#FF5733] font-medium">Open Source (MIT)</span>
-              </div>
+              <button
+                onClick={() => void checkForUpdates(true)}
+                disabled={checkingUpdate}
+                className="w-full flex items-center justify-between p-4 text-left active:bg-white/5 disabled:opacity-60"
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="w-4 h-4 text-[#FF5733]" />
+                  <span>{checkingUpdate ? 'Checking for updates...' : 'Check for updates'}</span>
+                </span>
+                <span className="text-xs text-[#A89999]">v{__APP_VERSION__}</span>
+              </button>
             </div>
+            {updateStatusMsg && (
+              <div className="rounded-2xl bg-[#1E1010] border border-white/10 px-4 py-3 text-xs text-[#E8D8D8]">
+                {updateStatusMsg}
+              </div>
+            )}
+            {updateInfo && (
+              <a
+                href={updateInfo.apkUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="block w-full rounded-2xl bg-[#FF5733] text-[#120707] font-semibold px-4 py-3 text-xs text-center active:scale-95 transition"
+              >
+                Download Update v{updateInfo.version} (APK)
+              </a>
+            )}
           </div>
         )}
 
@@ -425,7 +480,10 @@ export default function App() {
       <div className="flex flex-col h-dvh justify-between p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] max-w-md mx-auto">
         <div className="flex items-center justify-between">
           <button
-            onClick={() => wsRef.current?.close()}
+            onClick={() => {
+              manualDisconnectRef.current = true;
+              wsRef.current?.close(1000);
+            }}
             className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#5C1814] text-sm font-medium"
           >
             <X className="w-4 h-4" />
