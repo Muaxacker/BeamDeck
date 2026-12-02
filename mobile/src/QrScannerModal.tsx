@@ -125,7 +125,7 @@ export function QrScannerModal({ onDecoded, onClose }: QrScannerModalProps) {
       {/* Live Viewfinder (Capacitor / HTTPS) OR Instant Camera Capture (HTTP Browser) */}
       {liveSupported ? (
         <div className="flex-1 relative overflow-hidden bg-black flex items-center justify-center">
-          <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+          <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
           <canvas ref={canvasRef} className="hidden" />
           <div className="relative w-64 h-64 rounded-3xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] pointer-events-none" />
 

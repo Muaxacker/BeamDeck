@@ -134,7 +134,11 @@ export default function App() {
     setConnStatus('connecting');
     setConnError(null);
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const isRemoteHttpsPage =
+      window.location.protocol === 'https:' &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1';
+    const protocol = isRemoteHttpsPage ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${host}/ws?token=${encodeURIComponent(token)}`;
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
@@ -231,10 +235,11 @@ export default function App() {
       const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='640' height='360' viewBox='0 0 640 360'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%232B0B0B'/><stop offset='100%' stop-color='%23160909'/></linearGradient></defs><rect width='640' height='360' fill='url(%23g)'/><rect x='36' y='32' width='120' height='10' rx='5' fill='%23FF5733'/><text x='36' y='96' fill='%23F5F5F5' font-family='Segoe UI, sans-serif' font-size='30' font-weight='700'>Slide ${index}: BeamDeck Demo</text><rect x='36' y='132' width='260' height='150' rx='16' fill='%232A1515' stroke='%23FF5733' stroke-opacity='0.35'/><rect x='324' y='132' width='280' height='150' rx='16' fill='%232A1515' stroke='%23FFFFFF' stroke-opacity='0.12'/><text x='56' y='215' fill='%23E8D8D8' font-family='Segoe UI, sans-serif' font-size='18'>Wireless Presenter</text><text x='346' y='215' fill='%23A89999' font-family='Segoe UI, sans-serif' font-size='18'>Zero Paywalls • MIT</text></svg>`;
       return `data:image/svg+xml;utf8,${svg}`;
     }
-    const base =
-      window.location.protocol === 'https:'
-        ? `https://${host}`
-        : `http://${host}`;
+    const isRemoteHttpsPage =
+      window.location.protocol === 'https:' &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1';
+    const base = isRemoteHttpsPage ? `https://${host}` : `http://${host}`;
     return `${base}/api/slides/${index}.png?token=${encodeURIComponent(token)}`;
   };
 
