@@ -60,8 +60,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PRO
 ## Installation & Quick Start
 
 ### Prerequisites (Windows)
-- **Windows 10 / 11**
-- **.NET 11 Desktop Runtime** (if not installed, Windows will prompt to download it on first launch of the framework-dependent build)
+- **Windows 10 / 11 (x64)** — **No `.NET` or external runtime installation required** (self-contained installer).
 
 ### 2-Step Quick Start
 1. **PC:** Download and run **`BeamDeck-Setup.exe`** from [Releases](https://github.com/Muaxacker/BeamDeck/releases) (automatically configures the Private Windows Firewall rule for TCP ports `5177–5178`).
@@ -75,7 +74,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PRO
 
 | Component | Support Level | Notes |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (x64)** | Full | Requires .NET 11 Desktop Runtime |
+| **Windows 10 / 11 (x64)** | Full | Self-contained (`BeamDeck-Setup.exe`); no prerequisites |
 | **Microsoft PowerPoint (Desktop)** | Full Integration | Slide previews, speaker notes, goto slide, laser pointer |
 | **PDF / Google Slides / Canva** | Keyboard Fallback | Next/Prev/Start/End/Blank Screen/Laser; no notes or previews |
 | **Android 9+ (APK or Chrome)** | Full | Volume-button navigation requires the Android APK |
