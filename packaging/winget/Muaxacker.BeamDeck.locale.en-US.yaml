@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: Muaxacker.BeamDeck
+PackageVersion: 1.0.6
+PackageLocale: en-US
+Publisher: Muaxacker
+PublisherUrl: https://github.com/Muaxacker/BeamDeck
+PublisherSupportUrl: https://github.com/Muaxacker/BeamDeck/issues
+PackageName: BeamDeck
+PackageUrl: https://github.com/Muaxacker/BeamDeck
+License: MIT
+LicenseUrl: https://github.com/Muaxacker/BeamDeck/blob/main/LICENSE
+ShortDescription: Free, open-source local-network presentation remote for Windows and mobile.
+Description: >-
+  BeamDeck lets you control Microsoft PowerPoint, PDFs, Google Slides, and Canva
+  presentations from your phone over your local Wi-Fi or hotspot using QR pairing,
+  with speaker notes, slide previews, and a glowing red laser pointer.
+Tags:
+  - powerpoint
+  - presentation
+  - remote
+  - slides
+  - laser-pointer
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

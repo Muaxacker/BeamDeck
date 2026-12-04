@@ -1,0 +1,46 @@
+Categories:
+  - Connectivity
+  - Office
+License: MIT
+AuthorName: Muaxacker
+SourceCode: https://github.com/Muaxacker/BeamDeck
+IssueTracker: https://github.com/Muaxacker/BeamDeck/issues
+Changelog: https://github.com/Muaxacker/BeamDeck/blob/main/CHANGELOG.md
+
+AutoName: BeamDeck
+Summary: Wireless presentation remote for PowerPoint and slides
+Description: |-
+  BeamDeck lets you control Windows presentations (Microsoft PowerPoint, PDFs,
+  Google Slides, Canva) from your phone over your local network using QR pairing.
+
+  Features:
+  * Instant QR code pairing over Wi-Fi, hotspot, or Bluetooth tethering
+  * Speaker notes with adjustable font size
+  * Slide previews drawer and tap-to-jump navigation
+  * Glowing red laser pointer touchpad with size and sensitivity controls
+  * Hardware volume-button slide navigation
+
+RepoType: git
+Repo: https://github.com/Muaxacker/BeamDeck.git
+
+Builds:
+  - versionName: 1.0.6
+    versionCode: 10006
+    commit: v1.0.6
+    subdir: mobile/android/app
+    sudo:
+      - curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+      - apt-get install -y nodejs
+    prebuild:
+      - pushd ../..
+      - npm ci
+      - npm run build
+      - npx cap sync android
+      - popd
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.0.6
+CurrentVersionCode: 10006

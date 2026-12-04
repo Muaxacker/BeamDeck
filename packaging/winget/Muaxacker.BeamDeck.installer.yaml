@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
+PackageIdentifier: Muaxacker.BeamDeck
+PackageVersion: 1.0.6
+InstallerType: inno
+Scope: machine
+UpgradeBehavior: install
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Muaxacker/BeamDeck/releases/download/v1.0.6/BeamDeck-Setup.exe
+    InstallerSha256: B71A14AF6E16371680E5C6F518B6E82BCFC918C4311AA6635CE8BC21F5DEAD9C
+ManifestType: installer
+ManifestVersion: 1.6.0
