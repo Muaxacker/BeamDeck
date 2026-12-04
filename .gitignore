@@ -3,6 +3,8 @@ node_modules/
 mobile/dist/
 desktop/bin/
 desktop/obj/
+desktop.Tests/bin/
+desktop.Tests/obj/
 desktop/wwwroot/
 release/
 

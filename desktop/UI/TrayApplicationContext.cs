@@ -11,16 +11,16 @@ public sealed class TrayApplicationContext : ApplicationContext
     private const string StartupAppName = "BeamDeck";
 
     private readonly NotifyIcon _trayIcon;
-    private readonly string _token;
+    private readonly PairingService _pairing;
     private readonly int _port;
     private readonly WebSocketHub _hub;
     private readonly ToolStripMenuItem _startupItem;
     private readonly LaserOverlayForm _laserOverlay;
     private QrPairingForm? _qrForm;
 
-    public TrayApplicationContext(string token, int port, WebSocketHub hub, PowerPointBridge pptBridge)
+    public TrayApplicationContext(PairingService pairing, int port, WebSocketHub hub, PowerPointBridge pptBridge)
     {
-        _token = token;
+        _pairing = pairing;
         _port = port;
         _hub = hub;
 
@@ -37,7 +37,13 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         var headerItem = new ToolStripMenuItem("BeamDeck Desktop") { Enabled = false };
         var qrItem = new ToolStripMenuItem("Show pairing QR code", null, (_, _) => ShowQrDialog());
-        var firewallItem = new ToolStripMenuItem($"Allow Windows Firewall (Port {_port})", null, (_, _) => QrPairingForm.AllowFirewallRule(_port));
+        var rotateItem = new ToolStripMenuItem("Rotate token & disconnect all", null, (_, _) =>
+        {
+            _pairing.RotateToken();
+            _ = _hub.DisconnectAllAsync();
+            ShowQrDialog();
+        });
+        var firewallItem = new ToolStripMenuItem($"Allow Private Firewall (Port {_port})", null, (_, _) => QrPairingForm.AllowFirewallRule(_port));
         _startupItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup())
         {
             Checked = IsStartupEnabled()
@@ -45,7 +51,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         var devicesItem = new ToolStripMenuItem("Connected devices", null, (_, _) =>
         {
             MessageBox.Show(
-                $"Connected clients: {_hub.ConnectedCount}\nHTTP Port: {_port}\nVersion: v{UpdateChecker.CurrentVersion.ToString(3)}",
+                $"Connected clients: {_hub.ConnectedCount}\nHTTP Port: {_port}\nVersion: v{AppConfig.AppVersion}",
                 "BeamDeck Desktop",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
@@ -57,6 +63,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(headerItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(qrItem);
+        menu.Items.Add(rotateItem);
         menu.Items.Add(firewallItem);
         menu.Items.Add(_startupItem);
         menu.Items.Add(devicesItem);
@@ -128,11 +135,19 @@ public sealed class TrayApplicationContext : ApplicationContext
     {
         if (_qrForm is { IsDisposed: false })
         {
-            _qrForm.BringToFront();
+            if (_qrForm.InvokeRequired)
+            {
+                _qrForm.BeginInvoke(() => { _qrForm.Show(); _qrForm.BringToFront(); });
+            }
+            else
+            {
+                _qrForm.Show();
+                _qrForm.BringToFront();
+            }
             return;
         }
 
-        _qrForm = new QrPairingForm(_token, _port);
+        _qrForm = new QrPairingForm(_pairing, _port);
         _qrForm.Show();
     }
 

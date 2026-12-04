@@ -8,16 +8,22 @@ namespace BeamDeck.Desktop.UI;
 
 public sealed class QrPairingForm : Form
 {
-    private readonly string _token;
+    private readonly PairingService _pairing;
     private readonly int _port;
     private readonly PictureBox _qrBox;
     private readonly ComboBox _ipCombo;
     private readonly Label _urlLabel;
 
-    public QrPairingForm(string token, int port)
+    public QrPairingForm(PairingService pairing, int port)
     {
-        _token = token;
+        _pairing = pairing;
         _port = port;
+        _pairing.TokenRotated += _ =>
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) BeginInvoke(RefreshQr);
+            else RefreshQr();
+        };
 
         Text = "BeamDeck — Pair Device";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -141,7 +147,7 @@ public sealed class QrPairingForm : Form
         if (_ipCombo.SelectedItem is not string ip)
             return;
 
-        var url = $"http://{ip}:{_port}/?token={_token}";
+        var url = $"http://{ip}:{_port}/?token={_pairing.CurrentToken}";
         using var generator = new QRCodeGenerator();
         using var data = generator.CreateQrCode(url, QRCodeGenerator.ECCLevel.M);
         using var qrCode = new QRCode(data);
@@ -158,7 +164,7 @@ public sealed class QrPairingForm : Form
             var psi = new ProcessStartInfo
             {
                 FileName = "netsh",
-                Arguments = $"advfirewall firewall add rule name=\"BeamDeck Desktop\" dir=in action=allow protocol=TCP localport={port} profile=any",
+                Arguments = $"advfirewall firewall add rule name=\"BeamDeck Desktop\" dir=in action=allow protocol=TCP localport={port} profile=private",
                 Verb = "runas",
                 UseShellExecute = true,
                 CreateNoWindow = true

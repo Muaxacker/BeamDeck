@@ -20,11 +20,20 @@ import {
   GalleryVerticalEnd,
   Layers
 } from 'lucide-react';
-import type { CommandAction, LayoutMode, PresentationState } from './types';
+import type { CommandAction, CommandResult, LayoutMode, PresentationState } from './types';
 import { LaserPointerModal } from './LaserPointerModal';
 import { QrScannerModal } from './QrScannerModal';
+import { isNewerVersion } from './utils/semver';
+import { buildWsUrl } from './utils/pairing';
 
 declare const __APP_VERSION__: string;
+declare global {
+  interface Window {
+    BeamDeckNative?: {
+      setPresentationControlActive?: (active: boolean) => void;
+    };
+  }
+}
 
 const LAYOUT_OPTIONS: { id: LayoutMode; label: string }[] = [
   { id: 'remote', label: 'Remote' },
@@ -101,9 +110,18 @@ export default function App() {
   const [updateInfo, setUpdateInfo] = useState<{ version: string; apkUrl: string } | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+  const [commandToast, setCommandToast] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const manualDisconnectRef = useRef(false);
+  const pendingCommandsRef = useRef<Map<string, number>>(new Map());
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showCommandToast = (msg: string) => {
+    setCommandToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setCommandToast(null), 2600);
+  };
 
   const buzz = (ms = 15) => {
     if (hapticsEnabled && 'vibrate' in navigator) {
@@ -114,6 +132,9 @@ export default function App() {
   useEffect(() => {
     if (initialToken) {
       localStorage.setItem('ppt_token', initialToken);
+    }
+    if (params.has('token')) {
+      window.history.replaceState({}, '', window.location.pathname);
     }
   }, [initialToken]);
 
@@ -129,7 +150,7 @@ export default function App() {
       const data = await r.json();
       const latest = String(data?.tag_name ?? '').replace(/^v/i, '');
       const apk = data?.assets?.find((a: { name?: string }) => a.name === 'BeamDeck.apk');
-      if (latest && latest !== __APP_VERSION__ && latest > __APP_VERSION__ && apk?.browser_download_url) {
+      if (latest && isNewerVersion(latest, __APP_VERSION__) && apk?.browser_download_url) {
         setUpdateInfo({ version: latest, apkUrl: apk.browser_download_url });
         if (manual) setUpdateStatusMsg(`Update v${latest} available!`);
       } else if (manual) {
@@ -152,12 +173,7 @@ export default function App() {
     setConnStatus('connecting');
     setConnError(null);
 
-    const isRemoteHttpsPage =
-      window.location.protocol === 'https:' &&
-      window.location.hostname !== 'localhost' &&
-      window.location.hostname !== '127.0.0.1';
-    const protocol = isRemoteHttpsPage ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${host}/ws?token=${encodeURIComponent(token)}`;
+    const wsUrl = buildWsUrl(host, token, window.location.protocol, window.location.hostname);
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
@@ -195,9 +211,20 @@ export default function App() {
     };
     ws.onmessage = (ev) => {
       try {
-        const msg = JSON.parse(ev.data) as PresentationState;
+        const msg = JSON.parse(ev.data) as PresentationState | CommandResult;
         if (msg.type === 'state') {
           setState(msg);
+        } else if (msg.type === 'command_result') {
+          if (msg.commandId) {
+            const tid = pendingCommandsRef.current.get(msg.commandId);
+            if (tid !== undefined) {
+              window.clearTimeout(tid);
+              pendingCommandsRef.current.delete(msg.commandId);
+            }
+          }
+          if (!msg.success && msg.message) {
+            showCommandToast(msg.message);
+          }
         }
       } catch {
         // Ignore malformed packets
@@ -206,34 +233,67 @@ export default function App() {
 
     return () => {
       window.clearTimeout(timeout);
+      for (const tid of pendingCommandsRef.current.values()) {
+        window.clearTimeout(tid);
+      }
+      pendingCommandsRef.current.clear();
       ws.close(1000);
     };
   }, [host, token, connectAttempt]);
 
-  // Presentation timer & Screen Wake Lock while slideshow is active
+  // Presentation timer & Screen Wake Lock (with visibility reacquisition) while slideshow is active
   useEffect(() => {
-    if (!state?.inSlideshow) {
+    const active = Boolean(state?.inSlideshow);
+    window.BeamDeckNative?.setPresentationControlActive?.(Boolean(active && volumeNavEnabled));
+
+    if (!active) {
       setElapsedSeconds(0);
       return;
     }
     const id = window.setInterval(() => setElapsedSeconds((t) => t + 1), 1000);
 
     let sentinel: WakeLockSentinel | null = null;
-    if (wakeLockEnabled && 'wakeLock' in navigator) {
-      navigator.wakeLock.request('screen').then((s) => {
-        sentinel = s;
-      }).catch(() => {});
-    }
+    const acquireWakeLock = () => {
+      if (wakeLockEnabled && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+        navigator.wakeLock.request('screen').then((s) => {
+          sentinel = s;
+        }).catch(() => {});
+      }
+    };
+
+    acquireWakeLock();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') acquireWakeLock();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
       sentinel?.release().catch(() => {});
+      window.BeamDeckNative?.setPresentationControlActive?.(false);
     };
-  }, [state?.inSlideshow, wakeLockEnabled]);
+  }, [state?.inSlideshow, wakeLockEnabled, volumeNavEnabled]);
 
   const sendCommand = (action: CommandAction, extra?: Record<string, unknown>) => {
-    if (wsRef.current?.readyState !== WebSocket.OPEN) return;
-    wsRef.current.send(JSON.stringify({ type: 'command', action, ...extra }));
+    if (wsRef.current?.readyState !== WebSocket.OPEN) {
+      if (!demoView) showCommandToast('Not connected to BeamDeck Desktop.');
+      return;
+    }
+    const commandId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().slice(0, 12)
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    if (action !== 'laserMove') {
+      const tid = window.setTimeout(() => {
+        pendingCommandsRef.current.delete(commandId);
+        showCommandToast(`Command '${action}' timed out.`);
+      }, 3000);
+      pendingCommandsRef.current.set(commandId, tid);
+    }
+
+    wsRef.current.send(JSON.stringify({ type: 'command', commandId, action, ...extra }));
   };
 
   // Hardware volume button slide navigation (Capacitor Android APK)
@@ -266,7 +326,7 @@ export default function App() {
   // 1. Disconnected / Pairing Screen
   if (!connected || !state) {
     return (
-      <div className="flex flex-col h-dvh justify-between p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] max-w-md mx-auto">
+      <div className="flex flex-col h-dvh justify-between p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] max-w-md mx-auto overflow-y-auto">
         {tab === 'connect' ? (
           <div className="space-y-5">
             <div className="flex items-center justify-between">
@@ -477,7 +537,7 @@ export default function App() {
   // 2. Connected, Ready to Start Slideshow
   if (!state.inSlideshow) {
     return (
-      <div className="flex flex-col h-dvh justify-between p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] max-w-md mx-auto">
+      <div className="flex flex-col h-dvh justify-between p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] max-w-md mx-auto overflow-y-auto">
         <div className="flex items-center justify-between">
           <button
             onClick={() => {
@@ -566,6 +626,7 @@ export default function App() {
         <div className="flex items-center rounded-full bg-[#1E1010] border border-white/10 p-1">
           <button
             onClick={() => setShowLayoutMenu(true)}
+            aria-label="Choose slide layout"
             className="p-2 rounded-full hover:bg-white/10"
             title="Layout"
           >
@@ -573,6 +634,7 @@ export default function App() {
           </button>
           <button
             onClick={() => setShowPreviews(true)}
+            aria-label="Open slide previews"
             className="p-2 rounded-full hover:bg-white/10"
             title="Slide Previews"
           >
@@ -718,6 +780,16 @@ export default function App() {
           <MousePointer2 className="w-5 h-5" />
         </button>
       </div>
+
+      {/* Command Feedback Toast */}
+      {commandToast && (
+        <div
+          role="status"
+          className="fixed top-16 inset-x-4 max-w-sm mx-auto z-50 rounded-2xl bg-[#3A1412] border border-[#FF5733]/50 px-4 py-2.5 text-xs text-[#FFD6CE] text-center shadow-xl"
+        >
+          {commandToast}
+        </div>
+      )}
 
       {/* Laser Pointer Touchpad Modal */}
       {laserPadOpen && (

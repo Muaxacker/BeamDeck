@@ -7,6 +7,6 @@
     "run:desktop": "powershell -NoProfile -Command \"Stop-Process -Name BeamDeck.Desktop -Force -ErrorAction SilentlyContinue; exit 0\" && dotnet run --project desktop/PPTControl.Desktop.csproj",
     "build:desktop": "dotnet build desktop/PPTControl.Desktop.csproj -c Release",
     "build:all": "npm run build:mobile && npm run build:desktop",
-    "publish:desktop": "npm run build:mobile && dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o release/publish"
+    "publish:desktop": "npm run build:mobile && dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o release/publish"
   }
 }

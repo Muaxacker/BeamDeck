@@ -29,19 +29,23 @@ jobs:
           if ("${{ github.ref }}" -like "refs/tags/v*") {
             $v = "${{ github.ref_name }}".TrimStart('v', 'V')
           } else {
-            $v = "1.0.1"
+            $v = "1.0.6"
           }
           echo "version=$v" >> $env:GITHUB_OUTPUT
 
-      - name: Build Mobile PWA
+      - name: Test & Build Mobile PWA
         env:
           BEAMDECK_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           npm --prefix mobile ci
+          npm --prefix mobile test
           npm run build:mobile
 
+      - name: Run Desktop Tests
+        run: dotnet test desktop.Tests/BeamDeck.Desktop.Tests.csproj -c Release
+
       - name: Publish Windows Executable
-        run: dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o release/publish
+        run: dotnet publish desktop/PPTControl.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o release/publish
 
       - name: Copy Portable Executable
         run: Copy-Item release/publish/BeamDeck.Desktop.exe release/BeamDeck-win-x64.exe
@@ -51,6 +55,10 @@ jobs:
           choco install innosetup -y
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.version }} installer/BeamDeck.iss
 
+      - name: Generate Windows SHA-256 Checksums
+        run: |
+          Get-FileHash release/BeamDeck-Setup.exe, release/BeamDeck-win-x64.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Out-File -Encoding ascii release/SHA256SUMS-win.txt
+
       - name: Upload Windows Test Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -58,14 +66,7 @@ jobs:
           path: |
             release/BeamDeck-Setup.exe
             release/BeamDeck-win-x64.exe
-
-      - name: Upload Windows Release Assets
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/BeamDeck-Setup.exe
-            release/BeamDeck-win-x64.exe
+            release/SHA256SUMS-win.txt
 
   build-android:
     runs-on: ubuntu-latest
@@ -87,20 +88,21 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             V="${GITHUB_REF_NAME#v}"
           else
-            V="1.0.1"
+            V="1.0.6"
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
-      - name: Build Mobile & Sync Capacitor Android
+      - name: Test, Build Mobile & Sync Capacitor Android
         env:
           BEAMDECK_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           npm --prefix mobile ci
+          npm --prefix mobile test
           npm run build:mobile
           cd mobile
           npx cap sync android
 
-      - name: Build Android APK
+      - name: Build Signed Android APK
         env:
           BEAMDECK_VERSION_NAME: ${{ steps.ver.outputs.version }}
           BEAMDECK_VERSION_CODE: ${{ github.run_number }}
@@ -116,19 +118,48 @@ jobs:
             export BEAMDECK_KEYSTORE_PATH="$(pwd)/release.jks"
             ./gradlew assembleRelease
             cp app/build/outputs/apk/release/app-release.apk ../../BeamDeck.apk
+            rm -f release.jks
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is required for official tagged releases."
+            exit 1
           else
             ./gradlew assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk ../../BeamDeck.apk
           fi
 
+      - name: Generate Android SHA-256 Checksum
+        run: sha256sum BeamDeck.apk > SHA256SUMS-android.txt
+
       - name: Upload Android Test Artifact
         uses: actions/upload-artifact@v4
         with:
           name: beamdeck-android
-          path: BeamDeck.apk
+          path: |
+            BeamDeck.apk
+            SHA256SUMS-android.txt
 
-      - name: Upload Android Release Asset
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish-release:
+    needs: [build-windows, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Combine SHA256SUMS.txt
+        run: |
+          cat artifacts/beamdeck-windows/SHA256SUMS-win.txt artifacts/beamdeck-android/SHA256SUMS-android.txt > SHA256SUMS.txt
+          cp artifacts/beamdeck-windows/BeamDeck-Setup.exe .
+          cp artifacts/beamdeck-windows/BeamDeck-win-x64.exe .
+          cp artifacts/beamdeck-android/BeamDeck.apk .
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: BeamDeck.apk
+          generate_release_notes: true
+          files: |
+            BeamDeck-Setup.exe
+            BeamDeck-win-x64.exe
+            BeamDeck.apk
+            SHA256SUMS.txt

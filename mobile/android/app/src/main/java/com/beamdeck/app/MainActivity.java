@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebSettings;
 import androidx.core.app.ActivityCompat;
@@ -14,10 +15,18 @@ import com.getcapacitor.BridgeWebChromeClient;
 
 public class MainActivity extends BridgeActivity {
 
+    private volatile boolean presentationControlActive = false;
+
+    private final class BeamDeckNativeBridge {
+        @JavascriptInterface
+        public void setPresentationControlActive(boolean active) {
+            presentationControlActive = active;
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Keep content strictly inside system status & navigation bars (no UI overlap)
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -28,6 +37,7 @@ public class MainActivity extends BridgeActivity {
             WebSettings settings = getBridge().getWebView().getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
 
+            getBridge().getWebView().addJavascriptInterface(new BeamDeckNativeBridge(), "BeamDeckNative");
             getBridge().getWebView().setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
                 @Override
                 public void onPermissionRequest(final PermissionRequest request) {
@@ -39,9 +49,14 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (!presentationControlActive) {
+            return super.dispatchKeyEvent(event);
+        }
+
         int keyCode = event.getKeyCode();
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && getBridge() != null && getBridge().getWebView() != null) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                    && getBridge() != null && getBridge().getWebView() != null) {
                 String dir = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ? "next" : "prev";
                 getBridge().getWebView().evaluateJavascript(
                     "window.dispatchEvent(new CustomEvent('beamdeck-volume', { detail: '" + dir + "' }));",
