@@ -11,10 +11,10 @@ Ready-to-submit manifests for **v1.0.6** are located in `packaging/`:
    winget install Muaxacker.BeamDeck
    ```
 
-## 2. F-Droid (`fdroid/fdroiddata`)
-1. Fork `https://github.com/fdroid/fdroiddata`.
+## 2. F-Droid (`fdroid/fdroiddata` on GitLab)
+1. Fork **`https://gitlab.com/fdroid/fdroiddata`** (on GitLab, not GitHub).
 2. Copy `packaging/fdroid/com.beamdeck.app.yml` into `metadata/com.beamdeck.app.yml` in your fork.
-3. Open a Merge Request on GitLab (`fdroid/fdroiddata`).
+3. Open a Merge Request on GitLab (`https://gitlab.com/fdroid/fdroiddata/-/merge_requests`).
 
 ## 3. Demo Video & Sponsorship Links
 - **Demo Video:** Record a 30–60s clip (QR scan → PowerPoint notes → slide previews → laser pointer), upload it to YouTube or a GitHub issue/PR, and replace the placeholder line in `README.md`.
