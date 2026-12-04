@@ -3,7 +3,7 @@
 **BeamDeck** is and will remain **free and open source** under the [MIT License](../LICENSE). Essential presentation control features (slide navigation, speaker notes, slide previews, laser pointer, layouts, and volume controls) will never be locked behind a paywall.
 
 ## Voluntary Support Model
-- **Donations & Sponsorships (Optional):** Voluntary donations (such as GitHub Sponsors or Ko-fi, if/when configured by the maintainer) help cover developer time, testing devices, and code-signing certificates.
+- **Donations & Sponsorships (Optional):** Voluntary support via [GitHub Sponsors](https://github.com/sponsors/Muaxacker) helps cover developer time, testing devices, and code-signing certificates.
 - **Professional Services (Optional):** Organizations, schools, or conference teams may optionally contract the maintainer for custom institutional deployments, setup assistance, or maintenance agreements.
 
 ## Commitments

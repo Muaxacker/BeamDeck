@@ -98,7 +98,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PRO
 
 ## Contributing & Sustainability
 - Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [docs/DEVELOPMENT_SETUP.md](docs/DEVELOPMENT_SETUP.md), and [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md).
-- Read about our commitment to keeping BeamDeck free and open source in [docs/SUSTAINABILITY.md](docs/SUSTAINABILITY.md).
+- BeamDeck is 100% free and open source. If it helps your presentations or classroom, voluntary support is welcome via [GitHub Sponsors](https://github.com/sponsors/Muaxacker). See [docs/SUSTAINABILITY.md](docs/SUSTAINABILITY.md) for transparency details.
 
 ## License
 [MIT](LICENSE)
